@@ -87,7 +87,7 @@
   .lid{
     position:absolute; inset:0;
     transform-origin:50% 50%;
-    transition: transform .075s ease;
+    transition: transform .075s ease, opacity .22s ease;
   }
   .ring{
     position:absolute; inset:0;
@@ -99,7 +99,7 @@
       0 0 calc(var(--eye)*.62) rgba(40,150,255,.28),
       inset 0 0 calc(var(--eye)*.24) rgba(120,225,255,.55),
       inset 0 0 calc(var(--eye)*.05) rgba(255,255,255,.92);
-    transition: border-color .35s ease, box-shadow .35s ease, opacity .3s ease;
+    transition: border-color .35s ease, border-width .28s ease, box-shadow .35s ease, opacity .3s ease;
   }
   #eyes.glow .ring{
     border-color: rgba(255,255,255,1);
@@ -127,52 +127,170 @@
   .eye.blink .ring{ border-width: calc(var(--eye) * .085); }
   .eye.squint .lid{ transform: scaleY(.62); }
 
-  /* ---------- 표정(액션) ---------- */
+  /* ---------- 표정(감정별 눈 모양) ---------- */
   #eyes .eye{ transition: transform .22s ease; }
-  #eyes.expr-wink #eyeR .lid{ transform: scaleY(.07); }
-  #eyes.expr-wink #eyeR .ring{ border-width: calc(var(--eye) * .085); }
-  #eyes.expr-angry .eye:first-child{ transform: rotate(10deg); }
-  #eyes.expr-angry .eye:last-child{ transform: rotate(-10deg); }
-  #eyes.expr-angry .lid{ transform: scaleY(.55); }
-  #eyes.expr-angry .ring{
-    border-color:#ffb38a;
-    box-shadow:
-      0 0 calc(var(--eye)*.10) rgba(255,150,90,.95),
-      0 0 calc(var(--eye)*.30) rgba(255,110,70,.55),
-      0 0 calc(var(--eye)*.62) rgba(255,90,60,.28),
-      inset 0 0 calc(var(--eye)*.22) rgba(255,180,130,.5),
-      inset 0 0 calc(var(--eye)*.05) rgba(255,255,255,.9);
+  .heart{
+    position:absolute; inset:0; display:grid; place-items:center;
+    font-size: calc(var(--eye) * .96); line-height:1;
+    color:#ff8ad2; opacity:0; transform: scale(.55);
+    text-shadow: 0 0 calc(var(--eye)*.10) rgba(255,150,215,1), 0 0 calc(var(--eye)*.34) rgba(255,70,170,.7);
+    transition: opacity .2s ease, transform .3s cubic-bezier(.34,1.56,.64,1);
+    pointer-events:none;
   }
-  #eyes.expr-angry .halo{ background: radial-gradient(closest-side, rgba(255,140,90,.30), rgba(255,90,60,.09) 55%, transparent 74%); }
+  .spark{
+    position:absolute; right:-2%; top:-6%;
+    font-size: calc(var(--eye)*.4); line-height:1; color:#fff; opacity:0; transform: scale(.3);
+    text-shadow: 0 0 calc(var(--eye)*.10) rgba(230,250,255,1), 0 0 calc(var(--eye)*.28) rgba(120,220,255,.95);
+    transition: opacity .18s ease, transform .28s ease;
+    pointer-events:none;
+  }
+  .eye::before{                 /* 눈썹: 화남·슬픔에서만 보임 */
+    content:''; position:absolute; left:-4%; right:-4%; top:-16%;
+    height: calc(var(--eye)*.11); border-radius:999px;
+    background: linear-gradient(90deg, rgba(255,150,110,.95), rgba(255,90,70,.95));
+    box-shadow: 0 0 calc(var(--eye)*.08) rgba(255,120,90,.8);
+    opacity:0; transition: opacity .2s ease;
+  }
+
+  /* 웃음·기쁨: 반달 아치 눈(^ ^) + 통통 튀기 */
+  #eyes.expr-happy .lid{ transform: none; }
+  #eyes.expr-happy .ring{
+    inset: 22% 1% 40% 1%;
+    border: calc(var(--eye)*.13) solid rgba(255,255,255,.98);
+    border-bottom: 0;
+    border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+    box-shadow:
+      0 0 calc(var(--eye)*.14) rgba(150,240,255,.95),
+      0 0 calc(var(--eye)*.40) rgba(60,190,255,.5);
+    filter: drop-shadow(0 0 calc(var(--eye)*.05) rgba(200,250,255,.9));
+  }
+  #eyes.expr-happy .pupil{ opacity:0; }
+  #eyes.expr-happy .halo{ opacity:1; transform: scale(1.08); }
+  #eyes.expr-happy .eye{ animation: eyeBounce 1.05s ease-in-out infinite; }
+  #eyes.expr-happy #eyeR{ animation-delay:.14s; }
+  @keyframes eyeBounce{
+    0%,100%{ transform: translateY(0) }
+    38%{ transform: translateY(calc(var(--eye)*-.07)) }
+    68%{ transform: translateY(calc(var(--eye)*.015)) }
+  }
+
+  /* 사랑·칭찬: 하트 눈 */
+  #eyes.expr-love .lid{ opacity:0; }
+  #eyes.expr-love .heart{ opacity:1; transform: scale(1); animation: heartBeat .95s ease-in-out infinite; }
+  #eyes.expr-love .halo{
+    background: radial-gradient(closest-side, rgba(255,140,205,.34), rgba(255,80,170,.11) 55%, transparent 74%);
+    opacity:1; transform: scale(1.12);
+  }
+  @keyframes heartBeat{
+    0%,100%{ transform: scale(1) }
+    16%{ transform: scale(1.18) }
+    34%{ transform: scale(.97) }
+    52%{ transform: scale(1.1) }
+    70%{ transform: scale(1) }
+  }
+
+  /* 놀람·신기함: 눈이 커지고 동공은 작게 + 반짝이 */
+  #eyes.expr-surprised .lid{ transform: scale(1.25); }
+  #eyes.expr-surprised .ring{
+    border-color:#ffffff;
+    box-shadow:
+      0 0 calc(var(--eye)*.16) rgba(220,250,255,1),
+      0 0 calc(var(--eye)*.48) rgba(90,215,255,.8),
+      inset 0 0 calc(var(--eye)*.26) rgba(190,240,255,.8),
+      inset 0 0 calc(var(--eye)*.05) rgba(255,255,255,1);
+  }
+  #eyes.expr-surprised .pupil{
+    width: calc(var(--eye)*.13); height: calc(var(--eye)*.13);
+    margin-top: calc(var(--eye)*-.065); margin-left: calc(var(--eye)*-.065);
+  }
+  #eyes.expr-surprised .halo{ opacity:1; transform: scale(1.22); }
+  #eyes.expr-surprised .spark{ opacity:1; transform: scale(1) rotate(10deg); animation: sparkPop 1.3s ease-in-out infinite; }
+  @keyframes sparkPop{
+    0%,100%{ opacity:.95; transform: scale(1) rotate(10deg) }
+    50%{ opacity:.5; transform: scale(.76) rotate(-8deg) }
+  }
+
+  /* 윙크: 한쪽만 반달로 감고 다른 쪽은 또렷하게 */
+  #eyes.expr-wink #eyeL{ transform: scale(1.05); }
+  #eyes.expr-wink #eyeR .lid{ transform: none; }
+  #eyes.expr-wink #eyeR .ring{
+    inset: 30% 3% 38% 3%;
+    border: calc(var(--eye)*.12) solid rgba(var(--ice),1);
+    border-bottom: 0;
+    border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+    box-shadow: 0 0 calc(var(--eye)*.12) rgba(150,240,255,.85);
+    filter: drop-shadow(0 0 calc(var(--eye)*.05) rgba(200,250,255,.9));
+  }
+  #eyes.expr-wink #eyeR .pupil{ opacity:0; }
+
+  /* 화남·삐짐: 눈이 사선으로 기울고 붉은 글로우 */
+  #eyes.expr-angry .eye:first-child{ transform: rotate(15deg) scaleY(.9); }
+  #eyes.expr-angry .eye:last-child{ transform: rotate(-15deg) scaleY(.9); }
+  #eyes.expr-angry .lid{ transform: scaleY(.7); }
+  #eyes.expr-angry .eye::before{ opacity:1; }
+  #eyes.expr-angry .ring{
+    border-color:#ff9a6a;
+    box-shadow:
+      0 0 calc(var(--eye)*.12) rgba(255,150,90,1),
+      0 0 calc(var(--eye)*.34) rgba(255,110,70,.6),
+      0 0 calc(var(--eye)*.66) rgba(255,90,60,.3),
+      inset 0 0 calc(var(--eye)*.22) rgba(255,180,130,.55);
+  }
+  #eyes.expr-angry .halo{ background: radial-gradient(closest-side, rgba(255,110,70,.38), rgba(255,80,60,.12) 55%, transparent 74%); opacity:1; }
   #eyes.expr-angry .pupil{
     background: radial-gradient(circle at 40% 34%, #ffffff 0%, #fff1e8 16%, #ffd0b0 40%, rgba(255,160,100,.52) 68%, rgba(255,120,80,0) 86%);
     box-shadow: 0 0 calc(var(--eye)*.16) rgba(255,170,110,.65);
   }
-  #eyes.expr-surprised .lid{ transform: scale(1.12); }
-  #eyes.expr-surprised .pupil{ opacity:.55; }
-  #eyes.expr-surprised .halo{ opacity:1; transform: scale(1.14); }
-  #eyes.expr-sleepy .lid{ transform: scaleY(.06); }
-  #eyes.expr-sleepy .ring{ opacity:.5; }
-  #eyes.expr-sleepy .halo{ opacity:.4; }
-  #eyes.expr-sad .eye:first-child{ transform: rotate(-8deg); }
-  #eyes.expr-sad .eye:last-child{ transform: rotate(8deg); }
-  #eyes.expr-sad .lid{ transform: scaleY(.5); }
-  #eyes.expr-sad .pupil{ opacity:.5; }
+
+  /* 슬픔·아쉬움: 눈이 아래로 처지고 연한 파랗빛 */
+  #eyes.expr-sad .eye:first-child{ transform: rotate(-11deg) scaleY(.86); }
+  #eyes.expr-sad .eye:last-child{ transform: rotate(11deg) scaleY(.86); }
+  #eyes.expr-sad .lid{ transform: scaleY(.56) translateY(6%); }
   #eyes.expr-sad .ring{
-    border-color:#9cc8ff;
+    border-color:#a8ccff;
     box-shadow:
-      0 0 calc(var(--eye)*.08) rgba(120,170,255,.7),
-      0 0 calc(var(--eye)*.24) rgba(80,120,255,.35),
-      inset 0 0 calc(var(--eye)*.18) rgba(150,190,255,.4);
+      0 0 calc(var(--eye)*.10) rgba(120,170,255,.85),
+      0 0 calc(var(--eye)*.30) rgba(70,110,255,.4),
+      inset 0 0 calc(var(--eye)*.2) rgba(150,190,255,.45);
   }
-  #eyes.expr-love .ring{
-    border-color:#ffc0e0;
+  #eyes.expr-sad .pupil{ opacity:.55; }
+  #eyes.expr-sad .halo{ background: radial-gradient(closest-side, rgba(120,170,255,.3), rgba(60,110,255,.1) 55%, transparent 74%); opacity:.95; }
+  #eyes.expr-sad .eye::before{
+    opacity:1;
+    background: linear-gradient(90deg, rgba(150,190,255,.95), rgba(120,160,255,.95));
+    box-shadow: 0 0 calc(var(--eye)*.08) rgba(120,170,255,.8);
+  }
+
+  /* 졸림·잘자: 눈꺼풀이 반 이상 내려온 나른한 눈 */
+  #eyes.expr-sleepy .lid{ transform: scaleY(.32); }
+  #eyes.expr-sleepy .ring{ opacity:.62; }
+  #eyes.expr-sleepy .pupil{ opacity:.3; }
+  #eyes.expr-sleepy .halo{ opacity:.42; }
+  #eyes.expr-sleepy .eye{ animation: sleepySway 2.8s ease-in-out infinite; }
+  @keyframes sleepySway{
+    0%,100%{ transform: translateY(0) rotate(-2deg) }
+    50%{ transform: translateY(calc(var(--eye)*.03)) rotate(2deg) }
+  }
+
+  /* 생각 중(AI 대기): 눈동자가 글리글리 굴러가는 모션 */
+  #eyes.expr-thinking .lid{ transform: scaleY(.94); }
+  #eyes.expr-thinking .ring{
+    border-color:#cdbcff;
     box-shadow:
-      0 0 calc(var(--eye)*.12) rgba(255,170,220,.95),
-      0 0 calc(var(--eye)*.34) rgba(255,110,190,.55),
-      inset 0 0 calc(var(--eye)*.22) rgba(255,200,230,.6);
+      0 0 calc(var(--eye)*.12) rgba(180,150,255,.9),
+      0 0 calc(var(--eye)*.34) rgba(130,90,255,.5),
+      inset 0 0 calc(var(--eye)*.2) rgba(190,170,255,.5);
   }
-  #eyes.expr-love .halo{ background: radial-gradient(closest-side, rgba(255,150,210,.30), rgba(255,90,170,.09) 55%, transparent 74%); }
+  #eyes.expr-thinking .pupil{
+    background: radial-gradient(circle at 40% 34%, #ffffff 0%, #f6f2ff 16%, #dccdff 40%, rgba(160,130,255,.55) 68%, rgba(120,90,255,0) 86%);
+    box-shadow: 0 0 calc(var(--eye)*.16) rgba(170,140,255,.7);
+  }
+  #eyes.expr-thinking .halo{ background: radial-gradient(closest-side, rgba(150,120,255,.3), rgba(110,80,255,.09) 55%, transparent 74%); opacity:1; }
+  #eyes.expr-thinking .eye{ animation: thinkSway 2.2s ease-in-out infinite; }
+  @keyframes thinkSway{
+    0%,100%{ transform: translateY(0) }
+    50%{ transform: translateY(calc(var(--eye)*.02)) scale(1.02) }
+  }
 
   /* ---------- 말걸기(음성 인식) 상태 ---------- */
   #btnTalk.listening{ border-color: rgba(160,255,200,.55); }
@@ -403,10 +521,14 @@
         <div class="eye" id="eyeL">
           <div class="halo"></div>
           <div class="lid"><div class="ring"></div><div class="pupil"></div></div>
+          <div class="heart">♥</div>
+          <div class="spark">✦</div>
         </div>
         <div class="eye" id="eyeR">
           <div class="halo"></div>
           <div class="lid"><div class="ring"></div><div class="pupil"></div></div>
+          <div class="heart">♥</div>
+          <div class="spark">✦</div>
         </div>
       </div>
     </div>
@@ -540,7 +662,11 @@
     'toothbrush': '칫솔'
   };
 
-  var CONF_MIN = 0.55;
+  var DET_RAW_MIN = 0.28;    // COCO-SSD에 넘기는 1차 후보 최소 점수 (물건은 낮게 잡아도 잡히게)
+  var DET_RAW_BOXES = 20;    // 한 프레임에서 받아 볼 후보 개수
+  var OBJ_MIN = 0.28;        // 물건으로 인정하는 최소 점수
+  var PERSON_MIN = 0.50;     // 사람은 이 점수 이상일 때만 표시 (사람이 화면을 채워 물건을 가리는 문제 방지)
+  var OBJ_MEMORY_MS = 2500;  // 방금 본 물건을 기억해 두는 시간
   var DETECT_EVERY = 220;
   var GEMINI_KEY_STORE = 'phonebot_eyes_gemini_key_v1';
 
@@ -598,9 +724,12 @@
     dets: [],
     detsAt: 0,
     lastSeen: 0,
+    lastSeenObj: null,      // 가장 최근에 잡힌 물건(person 제외)과 그 시각
     gaze: { tx: 0, ty: 0, x: 0, y: 0 },
     happyT: null,
     exprT: null,
+    exprName: null,
+    exprUntil: 0,
     barT: null,
     hintT: null,
     eyeR: 100,
@@ -621,6 +750,7 @@
     recStartedAt: 0,
     recQuickEnds: 0,
     recNetFails: 0,
+    recRebuild: false,
     explicitListen: false,
     autoListen: false,
     micDenied: false,
@@ -858,33 +988,72 @@
     if (S.happyT) clearTimeout(S.happyT);
     S.happyT = setTimeout(function () {
       eyeWrap.classList.remove('happy');
-      eyesEl.classList.remove('glow');
+      if (!S.exprName) eyesEl.classList.remove('glow');
       S.happyT = null;
     }, ms || 1100);
   }
 
-  var EXPR_LIST = ['expr-wink', 'expr-angry', 'expr-surprised', 'expr-sleepy', 'expr-sad', 'expr-love'];
+  /* 감정별 눈 모양: happy · love · surprised · wink · angry · sad · sleepy · thinking */
+  var EXPR_LIST = ['expr-happy', 'expr-wink', 'expr-angry', 'expr-surprised', 'expr-sleepy', 'expr-sad', 'expr-love', 'expr-thinking'];
+  var EXPR_HOLD_MIN = 3500;   // 대답 표정은 최소 3.5초 유지
+
   function clearExpr() {
     for (var i = 0; i < EXPR_LIST.length; i++) eyesEl.classList.remove(EXPR_LIST[i]);
     if (S.exprT) { clearTimeout(S.exprT); S.exprT = null; }
     if (S.happyT) { clearTimeout(S.happyT); S.happyT = null; }
     eyeWrap.classList.remove('happy');
     eyesEl.classList.remove('glow');
+    S.exprName = null;
+    S.exprUntil = 0;
   }
-  function setExpr(name, ms) {
-    clearExpr();
-    if (!name) return;
-    if (name === 'normal') return;
-    S.lastSeen = Date.now();
-    if (name === 'happy') { happy(ms || 1500); return; }
-    if (EXPR_LIST.indexOf('expr-' + name) < 0) return;
-    eyesEl.classList.add('expr-' + name);
-    if (name !== 'sleepy') eyesEl.classList.add('glow');
+
+  function scheduleExprEnd() {
+    if (S.exprT) clearTimeout(S.exprT);
+    var left = Math.max(200, S.exprUntil - Date.now());
     S.exprT = setTimeout(function () {
-      eyesEl.classList.remove('expr-' + name);
-      if (name !== 'sleepy') eyesEl.classList.remove('glow');
       S.exprT = null;
-    }, ms || 1600);
+      if (S.speaking) {                 // 발화 중에는 표정을 바꾸지 않는다 (TTS가 끝날 때까지 유지)
+        S.exprUntil = Date.now() + 400;
+        scheduleExprEnd();
+        return;
+      }
+      if (Date.now() < S.exprUntil - 50) { scheduleExprEnd(); return; }
+      for (var i = 0; i < EXPR_LIST.length; i++) eyesEl.classList.remove(EXPR_LIST[i]);
+      eyeWrap.classList.remove('happy');
+      eyesEl.classList.remove('glow');
+      S.exprName = null;
+      S.exprUntil = 0;
+    }, left);
+  }
+
+  function extendExpr(ms) {
+    if (!S.exprName) return;
+    var want = Date.now() + ms;
+    if (want > S.exprUntil) { S.exprUntil = want; scheduleExprEnd(); }
+  }
+
+  function setExpr(name, ms) {
+    if (!name || name === 'normal') { clearExpr(); return; }
+    if (EXPR_LIST.indexOf('expr-' + name) < 0) return;
+    S.lastSeen = Date.now();
+    for (var i = 0; i < EXPR_LIST.length; i++) eyesEl.classList.remove(EXPR_LIST[i]);
+    eyeWrap.classList.remove('happy');
+    if (name === 'happy' || name === 'love' || name === 'surprised') happy(900);   // 한 번 통통 튀는 모션
+    eyesEl.classList.add('expr-' + name);
+    if (name !== 'sleepy') eyesEl.classList.add('glow'); else eyesEl.classList.remove('glow');
+    S.exprName = name;
+    S.exprUntil = Date.now() + Math.max(EXPR_HOLD_MIN, ms || 0);
+    scheduleExprEnd();
+  }
+
+  // 문장에 맞는 표정을 고른다 (대답에 표정이 정해지지 않았을 때)
+  function guessExpr(t) {
+    var s = String(t || '');
+    if (/(고마워|고맙|감사|사랑|최고|짱이|따봉|칭찬|멋져|귀여워)/.test(s)) return 'love';
+    if (/(모르|어려워|아쉬|죄송|미안|슬퍼|힘들|안 돼|안돼)/.test(s)) return 'sad';
+    if (/(놀라|신기|깜짝|헉|우와|와우)/.test(s)) return 'surprised';
+    if (/(헤헤|히히|재밌|놀아|윙크|찡긋|비밀)/.test(s)) return 'wink';
+    return 'happy';
   }
 
   /* =========================================================
@@ -922,7 +1091,8 @@
       S.recActive = true;
       S.recStartedAt = Date.now();
       S.recQuickEnds = 0;
-      S.recNetFails = 0;
+      // recNetFails는 여기서 지우지 않는다. 안드로이드 크롬은 시작 직후 network 오류를 내는 일이 잦아,
+      // 시작할 때마다 0으로 만들면 연속 실패를 셀 수 없어 무한 재시도가 된다.
       updateUI();
     };
     rec.onresult = function (ev) {
@@ -943,6 +1113,7 @@
       }
       finals = finals.trim();
       if (!finals) return;
+      S.recNetFails = 0;                         // 실제로 알아들었으면 연결은 정상
       if (isEchoOfAnswer(finals)) return;
       var key = normKo(finals);
       var now = Date.now();
@@ -973,9 +1144,24 @@
         return;
       }
       if (err === 'network') {
+        // 안드로이드 크롬은 인터넷이 정상인데도 network 오류를 자주 낸다(특히 continuous 인식).
+        // 절대로 "연결이 불안정해요" 같은 문구를 띄우지 않고, 조용히 백오프 재시도만 한다.
         S.recNetFails = (S.recNetFails || 0) + 1;
-        if (S.recNetFails === 1 && !S.speaking) setSub('🎤 음성 인식 연결이 불안정해요 · 다시 시도하는 중', true);
-        scheduleRecognition(Math.min(6000, 1500 * S.recNetFails));
+        if (S.recNetFails >= 5) {
+          // 5회 연속 실패 = 이 환경에서는 음성 인식이 안 되는 것으로 보고 조용히 멈춘다(무한 재시도 방지)
+          S.recWanted = false;
+          S.recActive = false;
+          S.recNetFails = 0;
+          S.recRebuild = true;
+          updateUI();
+          if (!S.speaking && Date.now() > S.subHoldUntil) {
+            setSub('🎤 음성 인식이 지원되지 않는 환경이에요 · 👀 버튼이나 ⌨️ 입력을 써 주세요', true);
+            S.subHoldUntil = Date.now() + 4000;
+          }
+          return;
+        }
+        if (S.recNetFails >= 2) S.recRebuild = true;   // 다음 시작 때 인식 세션을 새로 만든다
+        scheduleRecognition(700 + 450 * S.recNetFails);
         return;
       }
       scheduleRecognition(800);
@@ -985,19 +1171,26 @@
       if (!S.recWanted) { updateUI(); return; }
       if (S.speaking) return; // TTS가 끝나면 speak 쪽에서 다시 시작
       var lived = Date.now() - S.recStartedAt;
+      if (lived > 3000) S.recNetFails = 0;   // 오래 버틴 세션이면 연결은 정상
       if (lived < 450) S.recQuickEnds = (S.recQuickEnds || 0) + 1; else S.recQuickEnds = 0;
-      scheduleRecognition(Math.min(3200, 260 + S.recQuickEnds * 480));
+      scheduleRecognition(Math.min(3200, 320 + S.recQuickEnds * 480));
       updateUI();
     };
   }
 
   function startRecSession() {
     if (!SR || !S.recWanted || S.speaking || S.recActive) return;
+    if (S.rec && S.recRebuild) {
+      // network 오류가 반복되면 낡은 인식 세션을 새로 만든다
+      S.recRebuild = false;
+      S.rec = null;
+    }
     if (!S.rec) {
       try {
         S.rec = new SR();
         S.rec.lang = 'ko-KR';
-        S.rec.continuous = true;
+        // 안드로이드 크롬은 continuous=true에서 network 오류가 잦아, 한 마디씩 듣고 onend에서 다시 시작한다
+        S.rec.continuous = false;
         S.rec.interimResults = true;
         S.rec.maxAlternatives = 1;
         bindRecognition(S.rec);
@@ -1498,13 +1691,23 @@
         if (!S.busy && cam.videoWidth > 0 && cam.readyState >= 2) {
           S.busy = true;
           try {
-            var preds = await S.model.detect(cam, 12, 0.45);
+            var preds = await S.model.detect(cam, DET_RAW_BOXES, DET_RAW_MIN);
             var list = [];
             for (var i = 0; i < preds.length; i++) {
-              if (preds[i].score >= CONF_MIN) list.push(preds[i]);
+              var sc = preds[i].score || 0;
+              if (preds[i].class === 'person') {
+                if (sc >= PERSON_MIN) list.push(preds[i]);
+              } else if (sc >= OBJ_MIN) {
+                list.push(preds[i]);
+              }
             }
-            list.sort(function (a, b) { return b.score - a.score; });
-            onDetections(list.slice(0, 4));
+            // 물건을 사람보다 앞에 세운다 (전면 카메라 앞의 사람 0.9 때문에 물건이 밀리지 않도록)
+            list.sort(function (a, b) {
+              var ap = (a.class === 'person') ? 1 : 0, bp = (b.class === 'person') ? 1 : 0;
+              if (ap !== bp) return ap - bp;
+              return b.score - a.score;
+            });
+            onDetections(list.slice(0, 5));
           } catch (e) {
             /* 한 프레임 실패는 무시하고 계속 */
           }
@@ -1537,10 +1740,18 @@
     S.detsAt = Date.now();
     drawPip();
 
+    // 물건 우선: 사람이 화면을 가득 채워도 손에 든 물건을 먼저 본다
     var best = list[0];
+    for (var bi = 0; bi < list.length; bi++) {
+      if (list[bi].class !== 'person') { best = list[bi]; break; }
+    }
     var ko = KO[best.class] || best.class;
     var pct = Math.round(best.score * 100);
     S.lastSeen = Date.now();
+    if (best.class !== 'person') {
+      // 손이 흔들려 잠깐 놓친 순간에 물어도 방금 본 물건을 대답할 수 있게 기억해 둔다
+      S.lastSeenObj = { en: best.class, ko: ko, score: best.score, at: S.lastSeen, bbox: best.bbox };
+    }
 
     // 눈이 물건 쪽을 부드럽게 바라봄 (말은 하지 않음)
     var vw = cam.videoWidth || 1280, vh = cam.videoHeight || 720;
@@ -1716,15 +1927,30 @@
     return false;
   }
 
+  function freshLastObj() {
+    if (S.lastSeenObj && (Date.now() - S.lastSeenObj.at) <= OBJ_MEMORY_MS) return S.lastSeenObj;
+    return null;
+  }
+
   function currentDets() {
     var now = Date.now();
     if (S.mode === 'demo') {
       if (S.demoDet) return [{ en: S.demoDet.en, score: S.demoDet.sc }];
       return [];
     }
-    if (S.mode === 'camera' && S.dets && S.dets.length && (now - S.detsAt) <= 2000) {
-      var out = [];
-      for (var i = 0; i < S.dets.length; i++) out.push({ en: S.dets[i].class, score: S.dets[i].score });
+    if (S.mode === 'camera') {
+      var out = [], hasObj = false;
+      if (S.dets && S.dets.length && (now - S.detsAt) <= 2000) {
+        for (var i = 0; i < S.dets.length; i++) {
+          out.push({ en: S.dets[i].class, score: S.dets[i].score });
+          if (S.dets[i].class !== 'person') hasObj = true;
+        }
+      }
+      // 사람만 잠깐 잡혔거나 프레임을 놓쳤어도, 방금 본 물건(2.5초 이내)을 먼저 대답한다
+      if (!hasObj) {
+        var lo = freshLastObj();
+        if (lo) out.unshift({ en: lo.en, score: lo.score });
+      }
       return out;
     }
     return [];
@@ -1734,19 +1960,19 @@
     var found = currentDets();
     if (!found.length) {
       if (S.mode === 'idle') {
-        return { text: '먼저 시작을 눌러 카메라를 켜 주시면, 눈앞에 있는 걸 볼 수 있어요!', none: true };
+        return { text: '먼저 시작을 눌러 카메라를 켜 주시면, 눈앞에 있는 걸 볼 수 있어요!', none: true, expr: 'sad' };
       }
       if (S.mode === 'camera' && S.modelLoading && !S.model) {
-        return { text: '아직 눈을 뜨는 중이에요. 잠깐 뒤에 다시 물어봐 주세요!', none: true };
+        return { text: '아직 눈을 뜨는 중이에요. 잠깐 뒤에 다시 물어봐 주세요!', none: true, expr: 'sleepy' };
       }
-      return { text: '음, 지금은 또렷하게 보이는 게 없어요. 가까이 비춰 주시면 잘 볼 수 있어요!', none: true };
+      return { text: '음, 지금은 또렷하게 보이는 게 없어요. 가까이 비춰 주시면 잘 볼 수 있어요!', none: true, expr: 'sad' };
     }
     var seen = {}, names = [];
     for (var i = 0; i < found.length; i++) {
       var ko = KO[found[i].en] || found[i].en;
       if (seen[ko]) continue;
       seen[ko] = 1;
-      names.push({ ko: ko, en: found[i].en });
+      names.push({ ko: ko, en: found[i].en, score: found[i].score || 0 });
     }
     names = names.slice(0, 3);
 
@@ -1754,7 +1980,7 @@
       return { text: pickOne([
         '지금 앞에는 사람이 보여요! 물건을 가까이 비춰 주시면 뭐지 알려 드릴게요!',
         '사람이 보여요! 손에 든 물건을 보여 주시면 이름을 말해 드릴게요!'
-      ]) };
+      ]), expr: 'sad' };
     }
 
     var nonPerson = names.filter(function (n) { return n.en !== 'person'; });
@@ -1769,7 +1995,8 @@
       var p = pickOne(list1), g = 0;
       while (p === S.lastObjSay && g++ < 5) p = pickOne(list1);
       S.lastObjSay = p;
-      return { text: p };
+      // 또렷하게 잡힌 물건은 기쁘게, 아슬아슬하게 잡힌 물건은 신기한 듯
+      return { text: p, expr: (names[0].score >= 0.5) ? 'happy' : 'surprised' };
     }
 
     var show = (nonPerson.length ? nonPerson : names).slice(0, 3);
@@ -1777,7 +2004,7 @@
       ? (show[0].ko + '하고 ' + show[1].ko)
       : show.map(function (n) { return n.ko; }).join(', ');
     var lastKo = show[show.length - 1].ko;
-    return { text: '지금 보이는 건 ' + joined + copula(lastKo) + '!' };
+    return { text: '지금 보이는 건 ' + joined + copula(lastKo) + '!', expr: 'happy' };
   }
 
   function matchExpr(t) {
@@ -1806,7 +2033,7 @@
 
     if (isObjectQuestion(t)) {
       var ob = answerObject();
-      return { text: ob.text, expr: ob.none ? null : 'happy', matched: !ob.none };
+      return { text: ob.text, expr: ob.expr || null, matched: !ob.none };
     }
     if (/(몇시|지금시간|현재시간|시간알려|시간좀알려|시간이몇|시계알려|지금몇시)/.test(t)) {
       return { text: timeAnswer(), expr: 'happy', matched: true };
@@ -1861,10 +2088,10 @@
       return { text: pickOne(['기분 최고예요! 눈이 반짝반짝하니까요!', '잘 지냈어요! 오늘도 기분이 아주 좋아요.', '저는 늘 기분 좋아요! 물건도 잘 보이고요.']), expr: 'happy', matched: true };
     }
     if (/날씨/.test(t)) {
-      return { text: '음, 날씨는 아직 볼 수 없어요. 위쪽 AI 설정에서 Gemini 키를 연결하면 날씨 같은 질문에도 대답해 드려요!', expr: 'surprised', matched: false };
+      return { text: '음, 날씨는 아직 볼 수 없어요. 위쪽 AI 설정에서 Gemini 키를 연결하면 날씨 같은 질문에도 대답해 드려요!', expr: 'sad', matched: false };
     }
     if (/(잘했|잘한다|멋지|멋있|귀엽|예쁘|이쁘|최고|고마워|고맙|땡큐|감사|천재|대단|착하|짱|굿|good)/.test(t)) {
-      return { text: pickOne(['칭찬 감사해요! 기분이 좋아서 눈이 활짝 웃어요!', '고맙습니다! 저도 다시 힘이 솟아요!', '헤헤, 더 열심히 볼게요!']), expr: 'happy', matched: true };
+      return { text: pickOne(['칭찬 감사해요! 기분이 좋아서 눈이 하트로 변했어요!', '고맙습니다! 저도 다시 힘이 솟아요!', '헤헤, 더 열심히 볼게요!']), expr: 'love', matched: true };
     }
 
     // 알 수 없는 자유 질문 → AI 키 연결 안내
@@ -1873,7 +2100,7 @@
         '음, 방금 말씀하신 건 제가 아직 배우는 중이에요. 자유로운 AI 대화를 하려면 위쪽 AI 설정에서 무료 Gemini 키를 연결해 주세요!',
         '그건 제가 아직 잘 모르겠어요. 자유로운 AI 대화를 하려면 위쪽 AI 설정에서 무료 Gemini 키를 연결해 주세요! 시간·날짜·표정·물건 질문은 지금도 바로 대답할 수 있어요!'
       ]),
-      expr: 'surprised',
+      expr: 'sad',
       matched: false
     };
   }
@@ -1883,7 +2110,8 @@
      ========================================================= */
   function respond(text, opts) {
     opts = opts || {};
-    if (opts.expr) setExpr(opts.expr, opts.exprMs || 1600);
+    var expr = opts.expr || guessExpr(text);
+    if (expr) setExpr(expr, opts.exprMs || Math.max(EXPR_HOLD_MIN, text.length * 190 + 1600));
     var heard = opts.heard ? '🎤 <span class="q">“' + esc(opts.heard) + '”</span> ' : '';
     setSub(heard + '💬 ' + esc(text), false);
     S.subHoldUntil = Date.now() + Math.max(2800, text.length * 160 + 1400);
@@ -2025,6 +2253,8 @@
     var frame = captureFrameForAI();
     S.aiBusy = true;
     S.subHoldUntil = Date.now() + 25000;
+    S.lastSeen = Date.now();
+    setExpr('thinking', 30000);          // 생각하는 동안 눈동자가 글리글리
     setSub('🎤 <span class="q">“' + esc(raw) + '”</span> 🤔 생각하는 중…', true);
     askGemini(raw, frame).then(function (res) {
       if (token !== S.aiToken) return;
@@ -2054,15 +2284,14 @@
     // 아니면 내장 COCO-SSD 응답으로 바로 대답
     if (isObjectQuestion(t) && (S.mode !== 'camera' || !S.aiKey)) {
       var ob = answerObject();
-      respond(ob.text, { heard: raw, expr: ob.none ? null : 'happy' });
+      respond(ob.text, { heard: raw, expr: ob.expr || null });
       return;
     }
 
     // 표정/액션 명령은 즉시 로컬에서
     var ex = matchExpr(t);
     if (ex) {
-      setExpr(ex.expr, ex.ms);
-      respond(pickOne(ex.reply), { heard: raw });
+      respond(pickOne(ex.reply), { heard: raw, expr: ex.expr, exprMs: Math.max(EXPR_HOLD_MIN, ex.ms || 0) });
       return;
     }
 
