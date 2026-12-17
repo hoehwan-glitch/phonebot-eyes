@@ -674,7 +674,7 @@
   var DETECT_INPUT_W = 416;  // 인식에 넣는 화면 너비(px). 원본(960~1280)을 그대로 넣으면 폰이 버거워 느려짐
   var GEMINI_KEY_STORE = 'phonebot_eyes_gemini_key_v1';
   var GEMINI_MODEL_CACHE = 'phonebot_eyes_working_model_v1';   // 마지막으로 성공한 모델 기억(질문마다 목록 조회를 하지 않게)
-  var AI_TIMEOUT_MS = 8000;                                    // 한 모델이 8초 넘게 응답이 없으면 끊고 다음 모델로
+  var AI_TIMEOUT_MS = 6000;                                    // 한 모델이 8초 넘게 응답이 없으면 끊고 다음 모델로
   var RATE_LIMIT_HOLD_MS = 60000;                              // 429(한도 초과)를 낸 모델은 1분간 후보에서 미룬다
   var RATE_LIMITED = {};                                       // model → 이 시각까지는 다시 시도하지 않음
   // 날씨 즉답: 무료 Open-Meteo API(키·할당량 없음). geolocation 이 이미 허용돼 있으면 그 좌표를 먼저 쓴다.
@@ -775,6 +775,7 @@
     // AI (Gemini)
     aiKey: '',
     aiBusy: false,
+    aiCooldownUntil: 0,   // Gemini 한도 초과 시 이 시각까지는 호출하지 않고 로컬로 답한다
     aiToken: 0,
     aiCanvas: null,
     aiModels: null,        // 키로 조회한 사용 가능 모델 목록(우선순위 정렬, 최대 4개)
@@ -1465,7 +1466,7 @@
         '<button type="button" data-act="close">닫기</button>' +
       '</div>' +
       '<p class="lead" style="margin-top:12px;margin-bottom:0">키 발급: <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio → Get API key</a></p>' +
-      '<div class="note">키는 이 브라우저(localStorage)에만 저장되며, 서버나 GitHub에는 올라가지 않아요. 질문할 때만 Google Gemini API로 전송됩니다. · 앱 v10 (2026-12-17)</div>';
+      '<div class="note">키는 이 브라우저(localStorage)에만 저장되며, 서버나 GitHub에는 올라가지 않아요. 질문할 때만 Google Gemini API로 전송됩니다. · 앱 v11 (2026-12-17)</div>';
     overlay.classList.add('show');
     setTimeout(function () {
       var el = document.getElementById('aiKeyInput');
@@ -1641,8 +1642,8 @@
           audio: false,
           video: {
             facingMode: { ideal: S.facing },
-            width: { ideal: 960 },
-            height: { ideal: 540 },
+            width: { ideal: 640 },
+            height: { ideal: 360 },
             frameRate: { ideal: 30, max: 30 }
           }
         });
@@ -1884,7 +1885,7 @@
     S.gaze.tx = Math.max(-1, Math.min(1, nx * 1.1));
     S.gaze.ty = Math.max(-1, Math.min(1, ny * 1.1));
 
-    setPipBadge('LIVE', pct + '%');
+    setPipBadge('LIVE', pct + '% · ' + Math.round(S.detMs) + 'ms');
 
     // 조용한 대기: 자막에만 살짝 표시 (대답 중에는 덮어쓰지 않음)
     if (Date.now() > S.subHoldUntil && !S.speaking) {
@@ -2321,7 +2322,7 @@
      --------------------------------------------------------- */
   // /models 조회가 실패하거나 비어 있을 때 쓰는 기본 후보(최후의 수단)
   var GEMINI_DEFAULT_MODELS = ['gemini-2.5-flash', 'gemini-3-flash-preview', 'gemini-2.0-flash'];
-  var GEMINI_MAX_MODELS = 4;      // 후보로 삼을 모델 개수
+  var GEMINI_MAX_MODELS = 2;      // 후보로 삼을 모델 개수
 
   function modelNameOf(m) {
     return String((m && m.name) || '').replace(/^models\//, '');   // "models/gemini-…" → "gemini-…"
@@ -2814,7 +2815,7 @@
     var msg;
     if (err === 'network') msg = 'AI 서버에 닿지 못했어요. 잠깐 뒤 다시 물어봐 주세요.';
     else if (err === 'timeout') msg = 'AI 응답이 ' + (AI_TIMEOUT_MS / 1000) + '초 넘게 없어서 끊었어요. 다시 한 번 물어봐 주세요!';
-    else if (err === 'rate') msg = 'AI가 지금 잠시 바빠요. 조금 뒤에 다시 물어봐 주세요!';
+    else if (err === 'rate') { S.aiCooldownUntil = Date.now() + 60000; msg = 'AI 무료 사용량이 잠시 찼어요. 1분쯤 뒤에 다시 물어봐 주세요! 물건·시간·날씨 질문은 지금도 바로 대답해요.'; }
     else if (err === 'blocked') msg = '그 질문에는 대답하기 어려워요. 다른 걸 물어봐 주세요!';
     else if (err === 'empty') msg = 'AI가 빈 대답을 보냈어요. 다시 한 번 물어봐 주세요!';
     else if (status) msg = 'AI 응답 오류(' + status + ')예요. ⚙️ AI 설정에서 🧪 연결 테스트를 해 보세요!';
@@ -2823,6 +2824,7 @@
   }
 
   function askAI(raw, via) {
+    if (Date.now() < S.aiCooldownUntil) { handleAIFailure(raw, { error: 'rate', status: 429 }); return; }
     var token = ++S.aiToken;
     // 시각 질문에만 카메라 프레임을 첨부한다. 일반 질문은 텍스트만(더 빠름)
     var frame = isVisualQuestion(raw, via) ? captureFrameForAI() : null;
@@ -2857,7 +2859,7 @@
 
     // 물건 질문: 카메라가 켜져 있고 AI 키가 있으면 사진과 함께 Gemini로,
     // 아니면 내장 COCO-SSD 응답으로 바로 대답
-    if (isObjectQuestion(t) && (S.mode !== 'camera' || !S.aiKey)) {
+    if (isObjectQuestion(t)) {
       var ob = answerObject();
       respond(ob.text, { heard: raw, expr: ob.expr || null });
       return;
@@ -2879,7 +2881,7 @@
     // 즉답 가능한 질문(시간·날짜·요일·인사·작별·도움말·기분 등)은 AI 서버를 기다리지 않고 0초에 답한다.
     // 물건(object)·정체/모습(identity) 질문은 카메라가 켜져 있고 AI 키가 있을 때만 사진과 함께 AI로 보낸다.
     var bf = builtinAnswer(raw);
-    var PHOTO_KINDS = { object: 1, identity: 1 };
+    var PHOTO_KINDS = { identity: 1 };
     var useAIForPhoto = (via === 'visual') ||
       (!!PHOTO_KINDS[bf.kind] && S.mode === 'camera' && !!S.aiKey);
     if (bf.matched && !useAIForPhoto) {
