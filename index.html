@@ -2181,8 +2181,8 @@
     S.gaze.tx = Math.max(-1, Math.min(1, nx * 1.1));
     S.gaze.ty = Math.max(-1, Math.min(1, ny * 1.1));
 
-    // PIP 배지: 기본은 감지율만, 감지가 느릴 때만(150ms 초과) 걸린 시간을 덧붙인다(잘리지 않게)
-    setPipBadge('LIVE', pct + '%' + (S.detMs > 150 ? ' · ' + Math.round(S.detMs) + 'ms' : ''));
+    // PIP 배지: 작은 미리보기에서도 잘리지 않게 감지율만 보여 준다(감지 시간은 __pbHand/콘솔 진단용)
+    setPipBadge('LIVE', pct + '%');
 
     // 조용한 대기: 자막에만 살짝 표시 (대답 중에는 덮어쓰지 않음)
     if (Date.now() > S.subHoldUntil && !S.speaking) {
