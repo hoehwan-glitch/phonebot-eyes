@@ -668,11 +668,12 @@
   };
 
   var DET_RAW_MIN = 0.28;    // COCO-SSD에 넘기는 1차 후보 최소 점수 (물건은 낮게 잡아도 잡히게)
-  var DET_RAW_BOXES = 20;    // 한 프레임에서 받아 볼 후보 개수
+  var DET_RAW_BOXES = 10;    // 한 프레임에서 받아 볼 후보 개수 (줄일수록 후처리 빠름)
   var OBJ_MIN = 0.28;        // 물건으로 인정하는 최소 점수
   var PERSON_MIN = 0.50;     // 사람은 이 점수 이상일 때만 표시 (사람이 화면을 채워 물건을 가리는 문제 방지)
   var OBJ_MEMORY_MS = 2500;  // 방금 본 물건을 기억해 두는 시간
-  var DETECT_EVERY = 220;
+  var DETECT_EVERY = 160;    // 목표 인식 주기(ms). 실제 대기는 인식 시간에 맞춰 자동 조절
+  var DETECT_INPUT_W = 416;  // 인식에 넣는 화면 너비(px). 원본(960~1280)을 그대로 넣으면 폰이 버거워 느려짐
   var GEMINI_KEY_STORE = 'phonebot_eyes_gemini_key_v1';
   var GEMINI_MODEL_CACHE = 'phonebot_eyes_working_model_v1';   // 마지막으로 성공한 모델 기억(질문마다 목록 조회를 하지 않게)
   var AI_TIMEOUT_MS = 8000;                                    // 한 모델이 8초 넘게 응답이 없으면 끊고 다음 모델로
@@ -729,6 +730,8 @@
     pipOn: true,
     model: null,
     modelLoading: null,
+    detCanvas: null,        // 인식용으로 줄인 화면을 담는 캔버스
+    detMs: 0,               // 최근 인식에 걸린 시간(ms) — 입력 크기와 주기 자동 조절용
     stream: null,
     busy: false,
     looping: false,
@@ -1464,7 +1467,7 @@
         '<button type="button" data-act="close">닫기</button>' +
       '</div>' +
       '<p class="lead" style="margin-top:12px;margin-bottom:0">키 발급: <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio → Get API key</a></p>' +
-      '<div class="note">키는 이 브라우저(localStorage)에만 저장되며, 서버나 GitHub에는 올라가지 않아요. 질문할 때만 Google Gemini API로 전송됩니다. · 앱 v8 (2026-12-17)</div>';
+      '<div class="note">키는 이 브라우저(localStorage)에만 저장되며, 서버나 GitHub에는 올라가지 않아요. 질문할 때만 Google Gemini API로 전송됩니다. · 앱 v9 (2026-12-17)</div>';
     overlay.classList.add('show');
     setTimeout(function () {
       var el = document.getElementById('aiKeyInput');
@@ -1640,8 +1643,9 @@
           audio: false,
           video: {
             facingMode: { ideal: S.facing },
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
+            width: { ideal: 960 },
+            height: { ideal: 540 },
+            frameRate: { ideal: 30, max: 30 }
           }
         });
       } catch (e1) {
@@ -1734,16 +1738,33 @@
     return (typeof window.tf !== 'undefined') && (typeof window.cocoSsd !== 'undefined');
   }
 
-  function ensureModel() {
+  function ensureModel(quiet) {
     if (S.model) return Promise.resolve(S.model);
     if (S.modelLoading) return S.modelLoading;
     if (!libsReady()) {
-      showHelp('model');
+      if (!quiet) showHelp('model');
       return Promise.reject(new Error('libs'));
     }
-    S.subHoldUntil = Date.now() + 4000;
-    setSub('🧠 인식 모델을 준비하는 중…');
-    S.modelLoading = window.cocoSsd.load({ base: 'lite_mobilenet_v2' })
+    if (!quiet) {
+      S.subHoldUntil = Date.now() + 4000;
+      setSub('🧠 인식 모델을 준비하는 중…');
+    }
+    // WebGL 가속을 켜고(안 되면 기본 백엔드 유지), 모델을 불러온 뒤
+    // 빈 화면으로 한 번 예열해 첫 실제 인식이 느리지 않게 한다.
+    var setup = Promise.resolve();
+    try {
+      if (window.tf) {
+        if (tf.enableProdMode) tf.enableProdMode();
+        if (tf.setBackend) setup = tf.setBackend('webgl').then(function () { return tf.ready(); }).catch(function () {});
+      }
+    } catch (e) {}
+    S.modelLoading = setup
+      .then(function () { return window.cocoSsd.load({ base: 'lite_mobilenet_v2' }); })
+      .then(function (m) {
+        var warm = document.createElement('canvas');
+        warm.width = DETECT_INPUT_W; warm.height = Math.round(DETECT_INPUT_W * 9 / 16);
+        return m.detect(warm, 1, 0.9).catch(function () {}).then(function () { return m; });
+      })
       .then(function (m) {
         S.model = m;
         S.modelLoading = null;
@@ -1751,7 +1772,7 @@
       })
       .catch(function (e) {
         S.modelLoading = null;
-        showHelp('model');
+        if (!quiet) showHelp('model');
         throw e;
       });
     return S.modelLoading;
@@ -1782,8 +1803,24 @@
         var aiPaused = !!(S.aiKey && S.aiBusy);
         if (!aiPaused && !S.busy && cam.videoWidth > 0 && cam.readyState >= 2) {
           S.busy = true;
+          var t0 = performance.now();
           try {
-            var preds = await S.model.detect(cam, DET_RAW_BOXES, DET_RAW_MIN);
+            // 원본 화면을 그대로 넣지 않고 작게 줄여 인식한다(속도 핵심).
+            // 느린 폰에서는 입력 크기를 한 단계 더 줄인다.
+            var inW = S.detMs > 600 ? 256 : (S.detMs > 350 ? 320 : DETECT_INPUT_W);
+            var inH = Math.max(2, Math.round(inW * cam.videoHeight / cam.videoWidth));
+            if (!S.detCanvas) S.detCanvas = document.createElement('canvas');
+            if (S.detCanvas.width !== inW || S.detCanvas.height !== inH) {
+              S.detCanvas.width = inW; S.detCanvas.height = inH;
+            }
+            S.detCanvas.getContext('2d').drawImage(cam, 0, 0, inW, inH);
+            var preds = await S.model.detect(S.detCanvas, DET_RAW_BOXES, DET_RAW_MIN);
+            // 박스 좌표를 원본 화면 기준으로 되돌린다
+            var sx = cam.videoWidth / inW, sy = cam.videoHeight / inH;
+            for (var pi = 0; pi < preds.length; pi++) {
+              var bb = preds[pi].bbox;
+              preds[pi].bbox = [bb[0] * sx, bb[1] * sy, bb[2] * sx, bb[3] * sy];
+            }
             var list = [];
             for (var i = 0; i < preds.length; i++) {
               var sc = preds[i].score || 0;
@@ -1803,9 +1840,11 @@
           } catch (e) {
             /* 한 프레임 실패는 무시하고 계속 */
           }
+          S.detMs = performance.now() - t0;
           S.busy = false;
         }
-        wait = DETECT_EVERY;
+        // 목표 주기(DETECT_EVERY)에 맞춰 대기 시간 자동 조절
+        wait = Math.max(40, Math.min(250, DETECT_EVERY - S.detMs));
       }
       setTimeout(tick, wait);
     })();
@@ -3031,6 +3070,8 @@
 
     showBar(false);
     startDetect();
+    // 카메라를 켜기 전에 인식 모델을 미리 불러와 둔다(시작 지연 제거)
+    setTimeout(function () { ensureModel(true).catch(function () {}); }, 500);
   }
 
   boot();
