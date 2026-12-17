@@ -2258,7 +2258,7 @@
       if (!name) continue;
       var low = name.toLowerCase();
       if (low.indexOf('gemini') < 0) continue;
-      if (/embedding|aqa|imagen|veo|tts/.test(low)) continue;      // 대화용이 아닌 모델 제외
+      if (/embedding|aqa|imagen|image|veo|tts|computer-use/.test(low)) continue;      // 대화용이 아닌 모델 제외
       var methods = m.supportedGenerationMethods || m.supported_generation_methods || [];
       if (String(methods.join(',')).indexOf('generateContent') < 0) continue;
       names.push(name);
@@ -2273,7 +2273,8 @@
     return parseInt(m[1], 10) * 1000 + (m[2] ? parseInt(m[2], 10) : 0);
   }
 
-  // 우선순위: 일반 flash(최신 버전 먼저) → lite/preview/exp flash → pro → 나머지
+  // 우선순위: 일반 flash(최신 버전 먼저) → lite/preview/exp flash → pro → 나머지.
+  // 같은 순위면 이름이 짧은 기본 모델(gemini-3-flash)을 특수 변형(gemini-3-flash-…-preview-09-2026)보다 먼저.
   function rankGeminiModels(names) {
     var seen = {};
     var uniq = [];
@@ -2283,14 +2284,15 @@
     function tier(n) {
       var low = n.toLowerCase();
       if (low.indexOf('flash') >= 0) return /(lite|preview|exp)/.test(low) ? 1 : 0;
-      if (low.indexOf('pro') >= 0) return 2;
-      return 3;
+      if (low.indexOf('pro') >= 0) return /(preview|exp)/.test(low) ? 3 : 2;
+      return 4;
     }
     return uniq.sort(function (a, b) {
       var ta = tier(a), tb = tier(b);
       if (ta !== tb) return ta - tb;
       var va = modelVersionScore(a), vb = modelVersionScore(b);
       if (va !== vb) return vb - va;                 // 버전 높은 순
+      if (a.length !== b.length) return a.length - b.length;   // 짧고 단순한 이름 먼저
       return a < b ? -1 : (a > b ? 1 : 0);
     });
   }
