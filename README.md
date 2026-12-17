@@ -35,7 +35,7 @@
 
 - Google AI Studio(aistudio.google.com) → Get API key에서 무료로 발급받습니다.
 - 앱의 `⚙️ AI` 버튼을 눌러 키를 붙여 넣고 저장하면 이 브라우저의 localStorage에만 저장됩니다. 앞뒤 공백·줄바꿈이 섞여 붙여넣어져도 자동으로 지웁니다.
-- 저장하기 전에 `🧪 연결 테스트`를 누르면 그 키가 실제로 작동하는지 바로 확인할 수 있습니다. 성공하면 `✅ 연결 성공! (gemini-2.5-flash)`, 실패하면 `❌ 연결 실패 (HTTP 400) · gemini-2.5-flash: API key not valid. …`처럼 정확한 상태 코드와 구글 에러 메시지가 표시됩니다.
+- 저장하기 전에 `🧪 연결 테스트`를 누르면 그 키가 실제로 작동하는지 바로 확인할 수 있습니다. 성공하면 `✅ 연결 성공! (gemini-3-flash)`, 실패하면 `❌ 연결 실패 (HTTP 400) · gemini-2.5-flash: API key not valid. …`처럼 정확한 상태 코드와 구글 에러 메시지가 표시됩니다.
 - 질문할 때 브라우저에서 `https://generativelanguage.googleapis.com/v1beta/models/<모델>:generateContent?key=<API 키>` (구글 공식 브라우저 REST 방식)로만 전송합니다. 헤더에는 `Content-Type: application/json`만 넣습니다.
-- 모델은 `gemini-2.5-flash` → `gemini-2.0-flash` → `gemini-1.5-flash` → `gemini-2.5-flash-lite` → `gemini-2.5-flash`(생각 토큰 끔) 순서로 시도하고, 처음 성공한 모델의 대답을 씁니다.
+- **모델은 코드에 박아 두지 않고, 키로 실제 쓸 수 있는 모델을 자동으로 찾아 씁니다.** 앱은 먼저 `GET https://generativelanguage.googleapis.com/v1beta/models?key=<API 키>`로 목록을 받아 `generateContent`를 지원하는 Gemini 대화 모델만 고르고(임베딩·imagen·veo·tts·aqa 제외), 최신 flash → lite/preview flash → pro 순으로 최대 4개를 후보로 삼습니다. 그래서 구글이 모델 이름을 바꾸거나 없애도 404로 멈추지 않습니다. 목록은 한 번 받으면 기억해 두고(키를 바꾸면 다시 조회), 목록 조회가 실패하거나 비어 있으면 `gemini-2.5-flash` → `gemini-3-flash-preview` → `gemini-2.0-flash` 기본 후보로 폴백합니다. 마지막 한 번은 생각 토큰을 꺼서 빈 답변도 막습니다.
 - AI가 안 될 때 안내는 원인을 그대로 알려 줍니다. `network`(서버에 닿지 못함)일 때만 "AI 서버에 닿지 못했어요", HTTP 400/404/500 등이면 "AI 응답 오류(코드)예요". 물건 질문(`이게 뭐야?`)이었다면 AI가 실패해도 COCO-SSD로 눈앞의 물건은 계속 대답합니다.

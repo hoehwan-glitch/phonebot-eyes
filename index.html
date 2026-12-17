@@ -766,7 +766,10 @@
     aiKey: '',
     aiBusy: false,
     aiToken: 0,
-    aiCanvas: null
+    aiCanvas: null,
+    aiModels: null,        // 키로 조회한 사용 가능 모델 목록(우선순위 정렬, 최대 4개)
+    aiModelsKey: '',       // 위 목록을 조회했을 때의 키(키가 바뀌면 다시 조회)
+    aiModelsFailAt: 0      // 목록 조회가 실패한 시각(잠깐은 다시 시도하지 않아 질문이 느려지지 않게)
   };
 
   /* =========================================================
@@ -1450,7 +1453,7 @@
         '<button type="button" data-act="close">닫기</button>' +
       '</div>' +
       '<p class="lead" style="margin-top:12px;margin-bottom:0">키 발급: <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio → Get API key</a></p>' +
-      '<div class="note">키는 이 브라우저(localStorage)에만 저장되며, 서버나 GitHub에는 올라가지 않아요. 질문할 때만 Google Gemini API로 전송됩니다. · 앱 v4 (2026-12-17)</div>';
+      '<div class="note">키는 이 브라우저(localStorage)에만 저장되며, 서버나 GitHub에는 올라가지 않아요. 질문할 때만 Google Gemini API로 전송됩니다. · 앱 v5 (2026-12-17)</div>';
     overlay.classList.add('show');
     setTimeout(function () {
       var el = document.getElementById('aiKeyInput');
@@ -1477,6 +1480,7 @@
       else localStorage.removeItem(GEMINI_KEY_STORE);
     } catch (e) {}
     S.aiKey = v;
+    if (S.aiModelsKey !== v) { S.aiModels = null; S.aiModelsKey = ''; S.aiModelsFailAt = 0; }   // 키가 바뀌면 모델 목록도 새로 조회
     updateUI();
   }
   function loadKey() {
@@ -2231,19 +2235,124 @@
     } catch (e) { return null; }
   }
 
-  // Gemini 모델 폴백 목록: 2.5-flash 는 thinkingConfig 없이 가장 단순하게 먼저 시도한다.
-  // (일부 환경·API 버전에서 thinkingConfig 가 400 오류를 내는 경우가 있어서)
-  var GEMINI_ATTEMPTS = [
-    { model: 'gemini-2.5-flash' },
-    { model: 'gemini-2.0-flash' },
-    { model: 'gemini-1.5-flash' },
-    { model: 'gemini-2.5-flash-lite' },
-    { model: 'gemini-2.5-flash', noThink: true }   // 마지막 수단: 생각 토큰을 꺼서 빈 답변 방지
-  ];
+  /* ---------------------------------------------------------
+     Gemini 사용 가능 모델 자동 탐색
+     - 모델 이름을 코드에 박아 두면 구글이 모델을 없앨 때마다 404가 난다.
+       그래서 키로 /models 를 조회해 지금 이 키에서 실제로 되는 모델을 골라 쓴다.
+     --------------------------------------------------------- */
+  // /models 조회가 실패하거나 비어 있을 때 쓰는 기본 후보(최후의 수단)
+  var GEMINI_DEFAULT_MODELS = ['gemini-2.5-flash', 'gemini-3-flash-preview', 'gemini-2.0-flash'];
+  var GEMINI_MAX_MODELS = 4;      // 후보로 삼을 모델 개수
+
+  function modelNameOf(m) {
+    return String((m && m.name) || '').replace(/^models\//, '');   // "models/gemini-…" → "gemini-…"
+  }
+
+  // 모델 목록 응답에서 지금 쓸 수 있는 대화용 모델 이름만 뽑는다.
+  function parseModelList(data) {
+    var list = (data && data.models) || [];
+    var names = [];
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i] || {};
+      var name = modelNameOf(m).trim();
+      if (!name) continue;
+      var low = name.toLowerCase();
+      if (low.indexOf('gemini') < 0) continue;
+      if (/embedding|aqa|imagen|veo|tts/.test(low)) continue;      // 대화용이 아닌 모델 제외
+      var methods = m.supportedGenerationMethods || m.supported_generation_methods || [];
+      if (String(methods.join(',')).indexOf('generateContent') < 0) continue;
+      names.push(name);
+    }
+    return names;
+  }
+
+  // 이름에서 버전 숫자(gemini-3-flash → 3, gemini-2.5-flash → 2.5)를 뽑아 비교용 점수로
+  function modelVersionScore(name) {
+    var m = String(name).match(/(\d+)(?:\.(\d+))?/);
+    if (!m) return 0;
+    return parseInt(m[1], 10) * 1000 + (m[2] ? parseInt(m[2], 10) : 0);
+  }
+
+  // 우선순위: 일반 flash(최신 버전 먼저) → lite/preview/exp flash → pro → 나머지
+  function rankGeminiModels(names) {
+    var seen = {};
+    var uniq = [];
+    for (var i = 0; i < names.length; i++) {
+      if (!seen[names[i]]) { seen[names[i]] = 1; uniq.push(names[i]); }
+    }
+    function tier(n) {
+      var low = n.toLowerCase();
+      if (low.indexOf('flash') >= 0) return /(lite|preview|exp)/.test(low) ? 1 : 0;
+      if (low.indexOf('pro') >= 0) return 2;
+      return 3;
+    }
+    return uniq.sort(function (a, b) {
+      var ta = tier(a), tb = tier(b);
+      if (ta !== tb) return ta - tb;
+      var va = modelVersionScore(a), vb = modelVersionScore(b);
+      if (va !== vb) return vb - va;                 // 버전 높은 순
+      return a < b ? -1 : (a > b ? 1 : 0);
+    });
+  }
+
+  // 키로 실제 사용 가능한 모델 목록을 받아 온다. 성공한 목록은 S.aiModels 에 캐시(키가 바뀌면 새로 조회).
+  // 실패·빈 목록이면 빈 배열을 돌려주고, 호출한 쪽이 기본 후보로 폴백한다.
+  async function fetchAvailableModels(key) {
+    key = cleanKey(key);
+    if (!key) return [];
+    if (S.aiModels && S.aiModels.length && S.aiModelsKey === key) return S.aiModels;
+    // 방금 실패했다면 60초 동안은 다시 조회하지 않고 기본 후보로 바로 간다(질문이 느려지지 않게).
+    if (S.aiModelsFailAt && Date.now() - S.aiModelsFailAt < 60000) return [];
+
+    var names = [];
+    var pageToken = '';
+    for (var page = 0; page < 3; page++) {
+      var url = 'https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(key) +
+        (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '');
+      var data = null;
+      try {
+        var res = await fetch(url, { method: 'GET', headers: { 'Content-Type': 'application/json' } });
+        if (!res.ok) break;
+        try { data = await res.json(); } catch (e) { data = null; }
+      } catch (e) { data = null; }
+      if (!data) break;
+      var got = parseModelList(data);
+      for (var i = 0; i < got.length; i++) names.push(got[i]);
+      pageToken = data.nextPageToken || '';
+      if (!pageToken) break;
+    }
+
+    if (!names.length) {                 // 조회 실패·빈 목록 → 캐시하지 않고 기본 후보로
+      S.aiModels = null;
+      S.aiModelsKey = '';
+      S.aiModelsFailAt = Date.now();
+      return [];
+    }
+    var ranked = rankGeminiModels(names).slice(0, GEMINI_MAX_MODELS);
+    S.aiModels = ranked;
+    S.aiModelsKey = key;
+    S.aiModelsFailAt = 0;
+    return ranked;
+  }
+
+  // 이번 질문에 시도할 모델 순서를 만든다. thinkingConfig 는 넣지 않고 가장 단순하게 먼저,
+  // 마지막 한 번만 생각 토큰을 꺼서 빈 답변을 막는다.
+  function buildGeminiAttempts(models) {
+    var names = (models && models.length) ? models.slice(0, GEMINI_MAX_MODELS) : GEMINI_DEFAULT_MODELS.slice();
+    var attempts = [];
+    for (var i = 0; i < names.length; i++) attempts.push({ model: names[i] });
+    if (names.length) attempts.push({ model: names[0], noThink: true });
+    return attempts;
+  }
 
   async function askGemini(question, dataUrl, keyOverride) {
     var key = cleanKey(keyOverride != null ? keyOverride : (S.aiKey || loadKey()));
     if (!key) return { ok: false, error: 'nokey', status: 0, emsg: '', model: '' };
+
+    // 키에서 지금 되는 모델을 먼저 알아낸다(실패하면 기본 후보로).
+    var available = [];
+    try { available = await fetchAvailableModels(key); } catch (e) { available = []; }
+    var attemptsList = buildGeminiAttempts(available);
 
     var sys = AI_SYSTEM_BASE + ' 지금 시각은 ' + nowLine() + '이야.';
     var parts = [];
@@ -2260,8 +2369,8 @@
     // 각 시도의 status·emsg(구글 API 에러 메시지)·model 을 그대로 보존해 사용자에게 보여 준다.
     var lastErr = { ok: false, error: 'server', status: 0, emsg: '', model: '' };
 
-    for (var i = 0; i < GEMINI_ATTEMPTS.length; i++) {
-      var attempt = GEMINI_ATTEMPTS[i];
+    for (var i = 0; i < attemptsList.length; i++) {
+      var attempt = attemptsList[i];
       var payload = {
         systemInstruction: { parts: [{ text: sys }] },
         contents: [{ role: 'user', parts: parts }],
