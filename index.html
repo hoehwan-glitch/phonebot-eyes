@@ -2480,7 +2480,7 @@
   }
 
   /* ---------------------------------------------------------
-     날씨 즐답 (Open-Meteo 무료 API · Gemini 할딩량 0)
+     날씨 즉답 (Open-Meteo 무료 API · Gemini 할당량 0)
      - "날씨 / 기온 / 몇 도 / 비 와 / 눈 와" 같은 질문은 AI를 거치지 않고
        브라우저에서 바로 조회해 0.5초 안에 한국어로 대답한다.
      --------------------------------------------------------- */
@@ -2489,7 +2489,7 @@
   function isWeatherQuestion(raw) {
     var t = normKo(raw);
     if (!t) return false;
-    if (/(사진|화면|그림|오뉴|에어컨|보일러|냉장고|체온)/.test(t)) return false;   // 사진·기기 속 온도는 날씨가 아니다
+    if (/(사진|화면|그림|오븐|에어컨|보일러|냉장고|체온)/.test(t)) return false;   // 사진·기기 속 온도는 날씨가 아니다
     return WEATHER_RE.test(t);
   }
 
@@ -2545,7 +2545,7 @@
     var t = Math.round(temp);
     var s = '지금 ' + place + '는 ' + t + '도이고 ' + weatherPred(code) + '.';
     if (isFinite(hi) && isFinite(lo)) s += ' 오늘은 최고 ' + Math.round(hi) + '도, 최저 ' + Math.round(lo) + '도예요.';
-    if (isSnowCode(code)) s += ' 길이 미꿬러올 수 있으니 조심하세요!';
+    if (isSnowCode(code)) s += ' 길이 미끄러울 수 있으니 조심하세요!';
     else if (isWetCode(code)) s += ' 우산을 챙기세요!';
     else if (t <= 0) s += ' 많이 추우니 따뜻하게 입으세요!';
     else if (t >= 28) s += ' 더우니 물을 챙기세요!';
@@ -2553,7 +2553,7 @@
     return s;
   }
 
-  // 무료 Open-Meteo에서 현재 기온·날씨·바람과 오늘 최고/최저를 받아 온다(키·할딩량 없음).
+  // 무료 Open-Meteo에서 현재 기온·날씨·바람과 오늘 최고/최저를 받아 온다(키·할당량 없음).
   // 같은 답은 5분간 다시 묻지 않는다. 실패하면 예외를 던져 호출한 쪽이 AI로 폴백한다.
   async function fetchWeather() {
     if (S.weather && Date.now() - S.weather.at < WEATHER_CACHE_MS) return S.weather;
@@ -2736,7 +2736,7 @@
         return r1;
       }
       if (r1 && r1.stop) return r1;      // 키·권한·네트워크 문제는 다른 모델도 같다
-      // 429는 기억을 지우지 않는다(모델은 멀정하고 한도만 찼다). 다른 모델이 성공하면 그 모델로 기억을 갱신한다.
+      // 429는 기억을 지우지 않는다(모델은 멀쩡하고 한도만 찼다). 다른 모델이 성공하면 그 모델로 기억을 갱신한다.
       // 404·400·시간 초과·빈 답이면 기억을 지우고 기존 동적 탐색으로
       if (r1 && r1.error !== 'rate') clearWorkingModel();
     }
@@ -2840,7 +2840,7 @@
       return;
     }
 
-    // 날씨 질문은 사진 없이 무료 Open-Meteo로 바로 답한다(Gemini 할딩량 0, 보통 0.5초 안)
+    // 날씨 질문은 사진 없이 무료 Open-Meteo로 바로 답한다(Gemini 할당량 0, 보통 0.5초 안)
     if (isWeatherQuestion(raw)) {
       answerWeatherNow(raw, via);
       return;
