@@ -513,6 +513,49 @@
   @media (orientation: portrait){
     #subtitle{ bottom: calc(env(safe-area-inset-bottom, 0px) + 34px); }
   }
+
+  /* ---------- 가로 모드(높이가 낮은 화면): 눈·버튼·자막·PIP를 컴팩트하게 ---------- */
+  @media (orientation: landscape) and (max-height: 560px){
+    :root{
+      /* 눈 크기는 화면의 짧은 변(min(vw,vh)) 기준 → 가로에서도 찌그러지지 않는다 */
+      --eye: clamp(52px, min(34vh, 15vw), 140px);
+      --gap: calc(var(--eye) * 0.30);
+    }
+    #bar{
+      top: calc(env(safe-area-inset-top, 0px) + 6px);
+      gap: 4px; padding: 4px; border-radius: 14px;
+      max-width: 96vw;
+    }
+    #bar button{ padding: 5px 8px; font-size: 10.5px; border-radius: 9px; gap: 4px; }
+    /* 왼쪽 아래: 빠른 질문 */
+    #quick{
+      left: 10px; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+      transform: none; max-width: 44vw; gap: 6px;
+    }
+    #quick.show{ transform: none; }
+    #quick button{ padding: 6px 10px; font-size: 11.5px; }
+    /* 오른쪽 아래: 카메라 미리보기 */
+    #pip{
+      left: auto; right: 10px; top: auto;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+      width: clamp(92px, 21vmin, 132px);
+    }
+    /* 가운데 아래(빠른 질문·PIP 위쪽): 자막 */
+    #subtitle{
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 58px);
+      max-width: min(62vw, 520px);
+      padding: 8px 16px; font-size: 12.5px;
+    }
+    #askText{
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
+      width: min(72vw, 520px);
+    }
+    /* 낮은 가로 화면에서도 설정 모달의 버튼이 잘리지 않게 스크롤 여유를 준다 */
+    .card{ max-height: 92vh; padding: 14px 16px 12px; }
+    .card h2{ font-size: 15px; margin-bottom: 6px; }
+    .card p.lead{ margin-bottom: 8px; font-size: 12px; }
+    .card ol li{ margin-bottom: 6px; font-size: 12px; }
+  }
 </style>
 </head>
 <body data-mode="idle">
@@ -667,14 +710,21 @@
 
   var DET_RAW_MIN = 0.28;    // COCO-SSD에 넘기는 1차 후보 최소 점수 (물건은 낮게 잡아도 잡히게)
   var DET_RAW_BOXES = 10;    // 한 프레임에서 받아 볼 후보 개수 (줄일수록 후처리 빠름)
-  var OBJ_MIN = 0.28;        // 물건으로 인정하는 최소 점수
+  var OBJ_MIN = 0.22;        // 물건으로 인정하는 최소 점수 (컵·폰·마우스·리모컨 같은 작은 물건도 잡히게)
   var PERSON_MIN = 0.50;     // 사람은 이 점수 이상일 때만 표시 (사람이 화면을 채워 물건을 가리는 문제 방지)
   var OBJ_MEMORY_MS = 2500;  // 방금 본 물건을 기억해 두는 시간
   var DETECT_EVERY = 100;    // 목표 인식 주기(ms). 실제 대기는 인식 시간에 맞춰 자동 조절
   var DETECT_INPUT_W = 416;  // 인식에 넣는 화면 너비(px). 원본(960~1280)을 그대로 넣으면 폰이 버거워 느려짐
   var GEMINI_KEY_STORE = 'phonebot_eyes_gemini_key_v1';
   var GEMINI_MODEL_CACHE = 'phonebot_eyes_working_model_v1';   // 마지막으로 성공한 모델 기억(질문마다 목록 조회를 하지 않게)
-  var AI_TIMEOUT_MS = 6000;                                    // 한 모델이 8초 넘게 응답이 없으면 끊고 다음 모델로
+  var AI_TIMEOUT_MS = 3500;                                   // 한 모델이 3.5초 넘게 응답이 없으면 끊고 다음 모델로 (v12)
+  var AI_TOTAL_BUDGET_MS = 6000;                              // 한 질문은 모든 모델을 합쳐 6초를 넘기지 않는다 (v12)
+  // 손 인식(MediaPipe HandLandmarker · CDN): 물건 인식과 함께 돌고, 실패하면 조용히 물건 인식만 계속한다.
+  var HAND_EVERY = 220;                                       // 손 인식 간격(ms)
+  var HAND_MEMORY_MS = 2500;                                  // 방금 본 손을 기억해 두는 시간(물어보면 바로 대답)
+  var HAND_LIB_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+  var HAND_WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
+  var HAND_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
   var RATE_LIMIT_HOLD_MS = 60000;                              // 429(한도 초과)를 낸 모델은 1분간 후보에서 미룬다
   var RATE_LIMITED = {};                                       // model → 이 시각까지는 다시 시도하지 않음
   // 날씨 즉답: 무료 Open-Meteo API(키·할당량 없음). geolocation 이 이미 허용돼 있으면 그 좌표를 먼저 쓴다.
@@ -730,6 +780,16 @@
     modelLoading: null,
     detCanvas: null,        // 인식용으로 줄인 화면을 담는 캔버스
     detMs: 0,               // 최근 인식에 걸린 시간(ms) — 입력 크기와 주기 자동 조절용
+    // 손 인식(MediaPipe HandLandmarker)
+    handModel: null,        // CDN 로드 실패하면 null → 물건 인식만
+    handLoading: null,
+    handFailAt: 0,
+    handLooping: false,
+    handState: null,        // { count, gesture, emoji, name, label, expr, at, box, extended }
+    handAt: 0,
+    handTs: 0,              // detectForVideo 타임스탬프(반드시 증가해야 함)
+    lastHandGesture: '',    // 같은 제스처에 표정이 반복해 바뀌지 않게
+    handExprAt: 0,
     stream: null,
     busy: false,
     looping: false,
@@ -1466,7 +1526,7 @@
         '<button type="button" data-act="close">닫기</button>' +
       '</div>' +
       '<p class="lead" style="margin-top:12px;margin-bottom:0">키 발급: <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio → Get API key</a></p>' +
-      '<div class="note">키는 이 브라우저(localStorage)에만 저장되며, 서버나 GitHub에는 올라가지 않아요. 질문할 때만 Google Gemini API로 전송됩니다. · 앱 v11 (2026-12-17)</div>';
+      '<div class="note">키는 이 브라우저(localStorage)에만 저장되며, 서버나 GitHub에는 올라가지 않아요. 질문할 때만 Google Gemini API로 전송됩니다. · 앱 v12 (2026-12-17)</div>';
     overlay.classList.add('show');
     setTimeout(function () {
       var el = document.getElementById('aiKeyInput');
@@ -1607,6 +1667,7 @@
     if (S.mode === 'camera') S.mode = 'idle';
     S.dets = [];
     S.detsAt = 0;
+    S.handState = null;
     setPipBadge('LIVE', '');
     drawPip();
     updateUI();
@@ -1662,6 +1723,7 @@
       S.mode = 'camera';
       S.dets = [];
       S.detsAt = 0;
+      S.handState = null;
       S.autoListen = false;
       startDetect();
       updateUI();
@@ -1683,6 +1745,15 @@
         }
         startDetect();
       }).catch(function () { /* 안내 카드는 ensureModel 안에서 처리 */ });
+
+      // 손 인식 모델은 뒤에서 조용히 준비한다(물건 인식을 막지 않음). 실패해도 앱은 그대로 동작한다.
+      // 카메라·물건 모델이 자리잡은 뒤에 불러와 첫 질문이 느려지지 않게 한다.
+      setTimeout(function () {
+        if (S.mode !== 'camera' && !S.handModel) return;
+        ensureHand().then(function () {
+          startHand();
+        }).catch(function () { /* CDN·WebGL 불가 → 손 인식만 건너뛰고 물건 인식 계속 */ });
+      }, 900);
 
     } catch (err) {
       var kind = cameraErrorKind(err);
@@ -1737,6 +1808,8 @@
 
   // MediaPipe ObjectDetector(EfficientDet-Lite0, GPU) — TFJS COCO-SSD보다 훨씬 빠름
   function loadMediaPipe() {
+    // 테스트용 주입 지점(배포 화면에서는 항상 null)
+    if (typeof window.__pbDetFactory === 'function') return Promise.resolve(window.__pbDetFactory());
     return import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs')
       .then(function (mp) {
         return mp.FilesetResolver.forVisionTasks(
@@ -1789,6 +1862,223 @@
   }
 
   /* =========================================================
+     손 인식 (MediaPipe HandLandmarker · CDN)
+     - 물건 인식과 같은 tasks-vision 모듈을 쓴다. 손은 따로 본다(자체 모델).
+     - 네트워크가 막히거나 WebGL(GPU)을 못 쓰는 기기에서도 앱이 멈추지 않는다:
+       GPU 실패 → CPU 재시도, 그래도 실패 → 손 인식만 끄고 물건 인식은 계속.
+     ========================================================= */
+  function handFactory() {
+    // 테스트용 주입 지점(없으면 실제 CDN 모델). 배포 화면에서는 항상 null이다.
+    return (typeof window.__pbHandFactory === 'function') ? window.__pbHandFactory() : null;
+  }
+
+  function ensureHand() {
+    if (S.handModel) return Promise.resolve(S.handModel);
+    if (S.handLoading) return S.handLoading;
+    if (S.handFailAt && Date.now() - S.handFailAt < 60000) return Promise.reject(new Error('hand-cooldown'));
+
+    S.handLoading = (async function () {
+      var fake = handFactory();
+      if (fake) return fake;
+
+      var mod = await import(HAND_LIB_URL);
+      if (!mod || !mod.HandLandmarker || !mod.FilesetResolver) throw new Error('hand-lib');
+      var fileset = await mod.FilesetResolver.forVisionTasks(HAND_WASM_URL);
+      var opts = {
+        baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate: 'GPU' },
+        runningMode: 'VIDEO',
+        numHands: 2,
+        minHandDetectionConfidence: 0.5,
+        minHandPresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5
+      };
+      var lm = null;
+      try {
+        lm = await mod.HandLandmarker.createFromOptions(fileset, opts);
+      } catch (e) {                                         // GPU(WebGL) 못 쓰는 기기 → CPU로 한 번 더
+        opts.baseOptions.delegate = 'CPU';
+        lm = await mod.HandLandmarker.createFromOptions(fileset, opts);
+      }
+      if (!lm) throw new Error('hand-model');
+      return lm;
+    })().then(function (m) {
+      S.handModel = m;
+      S.handLoading = null;
+      S.handFailAt = 0;
+      return m;
+    }).catch(function (e) {
+      S.handModel = null;
+      S.handLoading = null;
+      S.handFailAt = Date.now();
+      throw e;
+    });
+    return S.handLoading;
+  }
+
+  function lmDist(a, b) {
+    var dx = a.x - b.x, dy = a.y - b.y, dz = (a.z || 0) - (b.z || 0);
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+
+  // 손가락 5개를 [엄지, 검지, 중지, 약지, 새끼] 순서로 폈는지 판단한다.
+  // 손목에서 손끝이 관절(PIP)보다 충분히 멀면 편 손가락이다(손이 돌아가 있어도 통하는 방법).
+  function handExtended(lm) {
+    var w = lm[0];
+    var tips = [4, 8, 12, 16, 20];
+    var pips = [2, 6, 10, 14, 18];
+    var out = [];
+    for (var i = 0; i < 5; i++) {
+      var tip = lm[tips[i]], pip = lm[pips[i]];
+      if (!w || !tip || !pip) { out.push(false); continue; }
+      var dTip = lmDist(tip, w), dPip = lmDist(pip, w);
+      if (i === 0) {
+        // 엄지는 손바닥을 가로질러 접히므로 '새끼 MCP에서 멀어졌는지'까지 함께 본다
+        var pinkyMcp = lm[17];
+        var farTip = pinkyMcp ? lmDist(tip, pinkyMcp) : 0;
+        var farIp = pinkyMcp ? lmDist(lm[3] || pip, pinkyMcp) : 0;
+        out.push(dTip > dPip * 1.15 && farTip > farIp * 1.03);
+      } else {
+        out.push(dTip > dPip * 1.12);
+      }
+    }
+    return out;
+  }
+
+  var GESTURES = {
+    fist:    { emoji: '✊', name: '주먹',   expr: 'surprised' },
+    point:   { emoji: '☝️', name: '검지',   expr: 'wink' },
+    peace:   { emoji: '✌️', name: '브이',   expr: 'wink' },
+    palm:    { emoji: '🖐️', name: '손바닥', expr: 'happy' },
+    fingers: { emoji: '✋', name: '손가락', expr: 'happy' }
+  };
+
+  function classifyGesture(ext) {
+    var thumb = !!ext[0], index = !!ext[1], middle = !!ext[2], ring = !!ext[3], pinky = !!ext[4];
+    var n4 = (index ? 1 : 0) + (middle ? 1 : 0) + (ring ? 1 : 0) + (pinky ? 1 : 0);
+    var count = n4 + (thumb ? 1 : 0);
+    if (count === 0) return { gesture: 'fist', count: 0 };
+    if (index && middle && !ring && !pinky && !thumb) return { gesture: 'peace', count: 2 };
+    if (index && !middle && !ring && !pinky && !thumb) return { gesture: 'point', count: 1 };
+    if (n4 === 4) return { gesture: 'palm', count: count };        // 손바닥: 엄지까지 5개, 엄지 접으면 4개
+    return { gesture: 'fingers', count: count };
+  }
+
+  function handLabelOf(g) {
+    var info = GESTURES[g.gesture] || GESTURES.fingers;
+    if (g.gesture === 'fingers') return '손 · 손가락 ' + g.count + '개';
+    return '손 · ' + info.emoji + ' ' + info.name;
+  }
+
+  function handBoxOf(lm) {
+    var minX = 1, minY = 1, maxX = 0, maxY = 0;
+    for (var i = 0; i < lm.length; i++) {
+      var p = lm[i];
+      if (!p) continue;
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+    var pad = 0.03;
+    minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad);
+    maxX = Math.min(1, maxX + pad); maxY = Math.min(1, maxY + pad);
+    return { x: minX, y: minY, w: Math.max(0.04, maxX - minX), h: Math.max(0.04, maxY - minY) };
+  }
+
+  // 방금(2.5초 이내) 본 손 — 물어보면 카메라를 다시 기다리지 않고 바로 대답한다
+  function freshHand() {
+    var h = S.handState;
+    if (h && (Date.now() - h.at) <= HAND_MEMORY_MS) return h;
+    return null;
+  }
+
+  function clearHand(redraw) {
+    if (!S.handState) return;
+    S.handState = null;
+    S.lastHandGesture = '';
+    if (redraw) drawPip();
+  }
+
+  function onHands(result) {
+    var list = (result && result.landmarks) || [];
+    var best = null, bestSize = 0;
+    for (var i = 0; i < list.length; i++) {
+      var lm = list[i];
+      if (!lm || lm.length < 21 || !lm[0] || !lm[9]) continue;
+      var size = lmDist(lm[0], lm[9]);            // 손 크기(손목↔중지 MCP) — 화면에서 너무 작은 손은 건너뜀
+      if (size < 0.045) continue;
+      if (size > bestSize) { bestSize = size; best = lm; }
+    }
+    if (!best) {
+      if (S.handState && Date.now() - S.handState.at > 700) clearHand(true);
+      return;
+    }
+
+    var ext = handExtended(best);
+    var g = classifyGesture(ext);
+    var info = GESTURES[g.gesture] || GESTURES.fingers;
+    var now = Date.now();
+    S.handState = {
+      count: g.count,
+      gesture: g.gesture,
+      emoji: info.emoji,
+      name: info.name,
+      expr: info.expr,
+      label: handLabelOf(g),
+      at: now,
+      box: handBoxOf(best),
+      extended: ext
+    };
+    S.handAt = now;
+    S.lastSeen = now;
+
+    // 제스처가 바뀌면 눈으로 조용히 반응한다(브이→윙크, 손바닥→웃는 눈, 주먹→반짝). 말은 하지 않는다.
+    if (g.gesture !== S.lastHandGesture) {
+      S.lastHandGesture = g.gesture;
+      if (!S.speaking && !S.exprName && now - S.handExprAt > 2200) {
+        S.handExprAt = now;
+        setExpr(info.expr, 1200);
+      }
+    }
+
+    // 물건이 안 보일 때는 손 쪽을 바라본다
+    if (!S.dets || !S.dets.length || Date.now() - S.detsAt > 1200) {
+      var cx = S.handState.box.x + S.handState.box.w / 2;
+      var cy = S.handState.box.y + S.handState.box.h / 2;
+      var nx = cx * 2 - 1, ny = cy * 2 - 1;
+      if (S.facing === 'user') nx = -nx;
+      S.gaze.tx = Math.max(-1, Math.min(1, nx * 1.1));
+      S.gaze.ty = Math.max(-1, Math.min(1, ny * 1.1));
+    }
+
+    drawPip();
+    // 자막은 물건이 보일 때 물건을 먼저 알리고, 물건이 없을 때만 손을 알린다(두 줄이 번갈아 깜박이지 않게)
+    var objFresh = !!(S.dets && S.dets.length && Date.now() - S.detsAt <= 1200);
+    if (now > S.subHoldUntil && !S.speaking && !objFresh) {
+      setSub('✋ <span class="q">' + esc(S.handState.label) + '</span> 보이는 중 · 손가락 ' + g.count + '개', true);
+    }
+  }
+
+  function startHand() {
+    if (S.handLooping) return;
+    S.handLooping = true;
+    (function tick() {
+      try {
+        if (S.mode === 'camera' && S.handModel && !S.busy && !document.hidden && cam.videoWidth > 0 && cam.readyState >= 2) {
+          var now = (window.performance && performance.now) ? performance.now() : Date.now();
+          var ts = Math.max(now, S.handTs + 1);     // detectForVideo 는 항상 증가하는 시각이 필요
+          S.handTs = ts;
+          var res = null;
+          try { res = S.handModel.detectForVideo(cam, ts); } catch (e) { res = null; }
+          if (res) onHands(res);
+          else if (S.handState && Date.now() - S.handState.at > 700) clearHand(true);
+        }
+      } catch (e) { /* 한 프레임 실패는 무시하고 계속 */ }
+      setTimeout(tick, HAND_EVERY);
+    })();
+  }
+
+  /* =========================================================
      감지 루프 (조용한 대기 모드: 자동으로 말하지 않음)
      ========================================================= */
   function startDetect() {
@@ -1813,14 +2103,20 @@
                 bbox: [b.originX || 0, b.originY || 0, b.width || 0, b.height || 0]
               };
             });
-            var list = [];
+            var list = [], hasObj = false;
             for (var i = 0; i < preds.length; i++) {
               var sc = preds[i].score || 0;
               if (preds[i].class === 'person') {
                 if (sc >= PERSON_MIN) list.push(preds[i]);
               } else if (sc >= OBJ_MIN) {
                 list.push(preds[i]);
+                hasObj = true;
               }
+            }
+            // 사람은 화면에 다른 물건·손이 하나도 없을 때만 보조로 남긴다(v12)
+            var handNow = !!freshHand();
+            if (hasObj || handNow) {
+              list = list.filter(function (d) { return d.class !== 'person'; });
             }
             // 물건을 사람보다 앞에 세운다 (전면 카메라 앞의 사람 0.9 때문에 물건이 밀리지 않도록)
             list.sort(function (a, b) {
@@ -1914,29 +2210,69 @@
       drawDemoBox(ctx, w, h);
       return;
     }
-    if (!S.dets || !S.dets.length) return;
 
     var vw = cam.videoWidth || 1280, vh = cam.videoHeight || 720;
     var s = Math.max(w / vw, h / vh);
     var ox = (w - vw * s) / 2, oy = (h - vh * s) / 2;
     var mirror = (S.facing === 'user');
 
-    for (var i = 0; i < S.dets.length; i++) {
-      var d = S.dets[i];
-      var bx = d.bbox[0], by = d.bbox[1], bw = d.bbox[2], bh = d.bbox[3];
-      var x = ox + bx * s;
-      if (mirror) x = w - (ox + (bx + bw) * s);
-      var y = oy + by * s;
-      var ww = bw * s, hh = bh * s;
-      var isTop = (i === 0);
-      ctx.lineWidth = isTop ? 2 : 1.2;
-      ctx.strokeStyle = isTop ? 'rgba(170,245,255,.95)' : 'rgba(120,215,255,.5)';
-      ctx.shadowColor = 'rgba(80,215,255,.9)';
-      ctx.shadowBlur = isTop ? 8 : 3;
-      roundRect(ctx, x, y, ww, hh, 4);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
+    if (S.dets && S.dets.length) {
+      for (var i = 0; i < S.dets.length; i++) {
+        var d = S.dets[i];
+        var bx = d.bbox[0], by = d.bbox[1], bw = d.bbox[2], bh = d.bbox[3];
+        var x = ox + bx * s;
+        if (mirror) x = w - (ox + (bx + bw) * s);
+        var y = oy + by * s;
+        var ww = bw * s, hh = bh * s;
+        var isTop = (i === 0);
+        ctx.lineWidth = isTop ? 2 : 1.2;
+        ctx.strokeStyle = isTop ? 'rgba(170,245,255,.95)' : 'rgba(120,215,255,.5)';
+        ctx.shadowColor = 'rgba(80,215,255,.9)';
+        ctx.shadowBlur = isTop ? 8 : 3;
+        roundRect(ctx, x, y, ww, hh, 4);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
     }
+
+    drawHandBox(ctx, w, ox, oy, s, vw, vh, mirror);
+  }
+
+  // 손 인식 박스: 물건(시안·파랑)과 구분되는 초록·시안 선 + 라벨('손 · ✌️ 브이')
+  function drawHandBox(ctx, w, ox, oy, s, vw, vh, mirror) {
+    var hd = freshHand();
+    if (!hd || !hd.box) return;
+    if (Date.now() - hd.at > 1200) return;
+    var hb = hd.box;
+    var hx = ox + hb.x * vw * s;
+    if (mirror) hx = w - (ox + (hb.x + hb.w) * vw * s);
+    var hy = oy + hb.y * vh * s;
+    var hw = Math.max(8, hb.w * vw * s), hhh = Math.max(8, hb.h * vh * s);
+
+    ctx.save();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = 'rgba(120,255,190,.95)';
+    ctx.shadowColor = 'rgba(40,255,160,.9)';
+    ctx.shadowBlur = 9;
+    roundRect(ctx, hx, hy, hw, hhh, 5);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    var label = hd.label;
+    ctx.font = '700 10px -apple-system, "Noto Sans KR", "Malgun Gothic", sans-serif';
+    var tw = 0;
+    try { tw = ctx.measureText(label).width; } catch (e) { tw = label.length * 7; }
+    var padX = 5, labH = 15;
+    var lx = Math.min(Math.max(1, hx), Math.max(1, w - tw - padX * 2 - 2));
+    var ly = hy - labH - 3;
+    if (ly < 1) ly = Math.min(hy + 3, hhh > labH + 6 ? hy + 3 : hy);
+    ctx.fillStyle = 'rgba(6,32,24,.86)';
+    roundRect(ctx, lx, ly, tw + padX * 2, labH, 5);
+    ctx.fill();
+    ctx.fillStyle = '#b9ffd9';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, lx + padX, ly + labH / 2 + 0.5);
+    ctx.restore();
   }
 
   function drawDemoBox(ctx, w, h) {
@@ -2130,6 +2466,172 @@
     return { text: '지금 보이는 건 ' + joined + copula(lastKo) + '!', expr: 'happy' };
   }
 
+  /* ---------------------------------------------------------
+     손 질문 즉답 (0.1초) — S.handState 로 바로 대답한다
+     --------------------------------------------------------- */
+  function isHandQuestion(t) {
+    if (!t) return false;
+    return /(손가락|손모양|손보여|손보이|손몇|내손|이손|손들|손펴|손접|손인식|손어때|손좀|주먹|브이|손바닥|가위바위보|몇개손|무슨모양|어떤모양)/.test(t);
+  }
+
+  function answerHand() {
+    if (S.mode === 'idle') {
+      return { text: '먼저 시작을 눌러 카메라를 켜 주시면 손을 볼 수 있어요!', expr: 'sad', none: true };
+    }
+    var h = freshHand();
+    if (!h) {
+      if (S.mode === 'camera' && !S.handModel) {
+        if (S.handFailAt) {
+          return { text: '지금 이 환경에서는 손 인식을 못 켰어요. 손 대신 물건을 보여 주시면 알아볼게요!', expr: 'sad', none: true };
+        }
+        return { text: '손 인식을 준비하는 중이에요. 1~2초 뒤에 다시 물어봐 주세요!', expr: 'sleepy', none: true };
+      }
+      return { text: pickOne([
+        '지금은 손이 잘 안 보여요. 손바닥을 카메라 앞에 활짝 펴 보여 주세요!',
+        '음, 손을 못 찾았어요. 손을 화면 가까이에 대 주세요!'
+      ]), expr: 'sad', none: true };
+    }
+    var n = h.count;
+    if (h.gesture === 'peace') {
+      return { text: pickOne(['손가락 2개! 브이(✌️) 하고 있네!', '손가락 2개, 브이(✌️) 딱이에요!']), expr: 'wink' };
+    }
+    if (h.gesture === 'fist') {
+      return { text: pickOne(['손가락 0개! 주먹(✊)을 꽉 쥐고 있네!', '주먹(✊)이네! 손가락은 0개야!']), expr: 'surprised' };
+    }
+    if (h.gesture === 'palm') {
+      return { text: '손가락 ' + n + '개! 손바닥(🖐️)을 활짝 펴고 있네!' + (n >= 5 ? ' 완벽해요!' : ''), expr: 'happy' };
+    }
+    if (h.gesture === 'point') {
+      return { text: pickOne(['손가락 1개! 검지(☝️)로 가리키고 있네!', '손가락 1개, 검지(☝️) 하나만 폈네!']), expr: 'wink' };
+    }
+    return { text: '손가락 ' + n + '개 보여! (' + h.emoji + ') 하고 있네!', expr: 'happy' };
+  }
+
+  /* ---------------------------------------------------------
+     점심·저녁 메뉴 즉답 (0.1초) — AI 한도와 무관하게 내장 추천
+     --------------------------------------------------------- */
+  var MENU_BANK = {
+    morning: {
+      name: '아침',
+      cats: [
+        ['국물·한식', ['북엇국', '된장찌개', '콩나물국밥', '미역국', '계란국']],
+        ['든든한 밥', ['김치볶음밥', '참치마요덮밥', '주먹밥', '계란볶음밥']],
+        ['가벼운 간편식', ['토스트', '샌드위치', '그릭요거트', '시리얼', '바나나우유']],
+        ['분식', ['김밥', '라면', '떡국', '어묵우동']]
+      ]
+    },
+    lunch: {
+      name: '점심',
+      cats: [
+        ['한식·찌개', ['김치찌개', '된장찌개', '순두부찌개', '부대찌개', '육개장']],
+        ['든든한 한식', ['제육볶음', '불고기', '비빔밥', '김치볶음밥', '카레라이스']],
+        ['중식', ['짜장면', '짬뽕', '볶음밥', '마라탕', '탕수육']],
+        ['면 요리', ['칼국수', '잔치국수', '냉면', '우동', '쫄면']],
+        ['간편식', ['김밥', '토스트', '샌드위치', '컵밥', '도시락']],
+        ['분식', ['떡볶이', '순대', '튀김', '라면']]
+      ]
+    },
+    snack: {
+      name: '간식',
+      cats: [
+        ['분식', ['떡볶이', '김밥', '어묵', '튀김']],
+        ['달콤한 간식', ['붕어빵', '호떡', '도넛', '케이크']],
+        ['가벼운 한 끼', ['샌드위치', '토스트', '샐러드', '주먹밥']],
+        ['음료·디저트', ['아메리카노와 쿠키', '요거트', '과일주스', '아이스크림']]
+      ]
+    },
+    dinner: {
+      name: '저녁',
+      cats: [
+        ['구이·고기', ['삼겹살', '고기구이', '닭갈비', '찜닭']],
+        ['국물·찌개', ['감자탕', '김치찌개', '순대국', '삼계탕']],
+        ['중식', ['짜장면', '짬뽕', '마라탕', '볶음밥']],
+        ['일식·회', ['초밥', '회덮밥', '돈코쓰', '우동']],
+        ['간편식', ['파스타', '치킨', '피자', '김밥']],
+        ['면 요리', ['칼국수', '냉면', '쫄면', '라면']]
+      ]
+    },
+    night: {
+      name: '야식',
+      cats: [
+        ['치킨·야식', ['치킨', '닭발', '족발', '보쌈']],
+        ['면 요리', ['라면', '짜장면', '쫄면', '우동']],
+        ['분식', ['떡볶이', '순대', '튀김', '김밥']],
+        ['든든한 국물', ['순대국', '곰탕', '라면', '어묵탕']]
+      ]
+    }
+  };
+
+  var MENU_QUIPS = [
+    '국물 한 숟갈이면 피로가 풀려요!',
+    '밥 두 공기 각이에요!',
+    '오늘은 이걸로 든든하게 가요!',
+    '가볍게 먹고 후식도 챙겨요!',
+    '고민될 땐 익숙한 맛이 최고예요!',
+    '먹고 나면 기분이 확 좋아질 거예요!',
+    '천천히 먹고 소화도 잘 시켜요!'
+  ];
+
+  function menuSlotNow() {
+    var h = new Date().getHours();
+    if (h >= 5 && h < 11) return 'morning';
+    if (h >= 11 && h < 16) return 'lunch';
+    if (h >= 16 && h < 18) return 'snack';
+    if (h >= 18 && h < 22) return 'dinner';
+    return 'night';
+  }
+
+  function menuSlotFor(t) {
+    if (/아침|조식|모닝/.test(t)) return 'morning';
+    if (/점심|중식|런치/.test(t)) return 'lunch';
+    if (/저녁|석식|디너/.test(t)) return 'dinner';
+    if (/야식|밤참|새벽/.test(t)) return 'night';
+    if (/간식|군것질/.test(t)) return 'snack';
+    return menuSlotNow();
+  }
+
+  function isMenuQuestion(t) {
+    if (!t) return false;
+    if (/좋은아침|아침인사|아침이야/.test(t)) return false;                       // 인사말은 메뉴 질문이 아니다
+    if (/(이거|이게|이것|저거|저게|저것|요거|그거|사진|화면)/.test(t) &&
+        !/(점심|저녁|야식|아침|메뉴|배고)/.test(t)) return false;                 // 사진 속 물건 질문
+    return /(점심|저녁|야식|아침|메뉴|뭐먹|뭘먹|뭐를먹|무엇을먹|배고|한끼|끼니|식사|맛집|추천메뉴)/.test(t);
+  }
+
+  function answerMenu(raw) {
+    var t = normKo(raw);
+    var slot = menuSlotFor(t);
+    var bank = MENU_BANK[slot] || MENU_BANK.lunch;
+    var last = normKo(S.lastMenuSay || '');
+    var cat = bank.cats[0], item = '';
+    for (var tries = 0; tries < 8; tries++) {
+      var c = pickOne(bank.cats);
+      var it = pickOne(c[1]);
+      if (it && (!last || normKo(it) !== last)) { cat = c; item = it; break; }
+      cat = c; item = it;
+    }
+    var pool = [];
+    for (var i = 0; i < bank.cats.length; i++) {
+      for (var j = 0; j < bank.cats[i][1].length; j++) {
+        if (bank.cats[i][1][j] !== item) pool.push(bank.cats[i][1][j]);
+      }
+    }
+    var alt = pickOne(pool);
+    var head = pickOne([
+      bank.name + '엔 ' + josa(item, '이', '가') + ' 딱이에요!',
+      bank.name + ' 메뉴로 ' + item + ' 어때요?',
+      '오늘 ' + bank.name + '은 ' + item + copula(item) + '!'
+    ]);
+    var tail = pickOne([
+      '아니면 ' + alt + '도 좋아요!',
+      '다른 걸 원하면 ' + alt + '도 맛있어요!',
+      '입맛이 다르면 ' + josa(alt, '으로', '로') + ' 가도 좋아요!'
+    ]);
+    var quip = (Math.random() < 0.5) ? pickOne(MENU_QUIPS) : '';
+    S.lastMenuSay = item;
+    return { text: (head + ' ' + tail + ' ' + quip).replace(/\s+/g, ' ').trim(), expr: 'happy' };
+  }
+
   function matchExpr(t) {
     var list = [
       { re: /(웃어|웃어봐|웃어줘|웃어라|웃자|웃는표정|웃겨봐|스마일|smile|방긋)/, expr: 'happy', ms: 1800,
@@ -2169,8 +2671,8 @@
     }
     if (/(뭘할수있|뭐할수있|무엇을할수있|뭐를할수있|할수있는게|무슨기능|도움말|도와줘|사용법|어떻게써|어떻게사용|어떻게물어|기능이뭐|뭐해줄수|뭐할줄)/.test(t)) {
       return { text: pickOne([
-        '눈앞에 물건을 보여 주시고 이게 뭐야 하고 물어보면 알려 드려요. 지금 몇 시야, 오늘 며칠, 무슨 요일도 대답하고, 오늘 날씨 어때라고 물으시면 실시간 날씨도 바로 알려 드려요. 웃어봐, 윙크해, 화내봐, 놀라봐, 자자 하고 표정도 바꿀 수 있어요!',
-        '저는 물건 이름 맞히기, 시간과 날짜 알려 주기, 그리고 표정 놀이를 할 수 있어요. 화면을 탭하거나 아래 이게 뭐야 버튼, 직접 입력으로도 물어볼 수 있어요!'
+        '눈앞에 물건을 보여 주시고 이게 뭐야 하고 물어보면 알려 드려요. 손가락 몇 개야 하면 손 모양도 바로 알려 드리고, 지금 몇 시야, 오늘 며칠, 무슨 요일도 대답해요. 오늘 날씨 어때 하면 실시간 날씨를, 점심 뭐 먹지 하면 메뉴 추천을 바로 해 드려요. 웃어봐, 윙크해, 화내봐, 놀라봐, 자자 하고 표정도 바꿀 수 있어요!',
+        '저는 물건 이름 맞히기, 손가락 개수와 손 모양 맞히기, 시간·날씨·점심메뉴 알려 주기, 그리고 표정 놀이를 할 수 있어요. 화면을 탭하거나 아래 이게 뭐야 버튼, 직접 입력으로도 물어볼 수 있어요!'
       ]), expr: 'happy', matched: true, kind: 'help' };
     }
     if (/(잘가|안녕히|바이|빠이|들어갈게|그만해|꺼줘|종료해)/.test(t)) {
@@ -2194,9 +2696,6 @@
     }
     if (/(몇살|나이)/.test(t)) {
       return { text: '저는 태어난 지 얼마 안 된 새싹 로봇이에요! 나이는 비밀이에요.', expr: 'wink', matched: true, kind: 'age' };
-    }
-    if (/배고/.test(t)) {
-      return { text: pickOne(['저는 밥 대신 전기를 먹어요! 배고프시면 맛있는 거 드세요!', '앗, 배고프세요? 얼른 맛있는 거 드시러 가요!']), expr: 'happy', matched: true, kind: 'hungry' };
     }
     if (/피곤/.test(t)) {
       return { text: '고생 많으셨어요! 잠깐 쉬어 가요. 자자 하고 말하면 제가 같이 눈 감아 드릴게요!', expr: 'happy', matched: true, kind: 'tired' };
@@ -2320,9 +2819,9 @@
      - 모델 이름을 코드에 박아 두면 구글이 모델을 없앨 때마다 404가 난다.
        그래서 키로 /models 를 조회해 지금 이 키에서 실제로 되는 모델을 골라 쓴다.
      --------------------------------------------------------- */
-  // /models 조회가 실패하거나 비어 있을 때 쓰는 기본 후보(최후의 수단)
-  var GEMINI_DEFAULT_MODELS = ['gemini-2.5-flash', 'gemini-3-flash-preview', 'gemini-2.0-flash'];
-  var GEMINI_MAX_MODELS = 2;      // 후보로 삼을 모델 개수
+  // /models 조회가 실패하거나 비어 있을 때 쓰는 기본 후보(최후의 수단) — 가장 빠른 경량 모델 3개만
+  var GEMINI_DEFAULT_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+  var GEMINI_MAX_MODELS = 3;      // 후보 모델은 최대 3개(생각이 길어지는 것을 막는 상한, v12)
 
   function modelNameOf(m) {
     return String((m && m.name) || '').replace(/^models\//, '');   // "models/gemini-…" → "gemini-…"
@@ -2353,25 +2852,38 @@
     return parseInt(m[1], 10) * 1000 + (m[2] ? parseInt(m[2], 10) : 0);
   }
 
-  // 우선순위: 일반 flash(최신 버전 먼저) → lite/preview/exp flash → pro → 나머지.
-  // 같은 순위면 이름이 짧은 기본 모델(gemini-3-flash)을 특수 변형(gemini-3-flash-…-preview-09-2026)보다 먼저.
+  // 모델 후보는 '빠른 경량 모델'만 쓴다(v12).
+  // gemini-2.5-flash-lite → gemini-2.5-flash → gemini-2.0-flash 순서.
+  // pro·exp·thinking·이미지·음성 같은 무거운 모델은 절대 후보에 넣지 않는다(생각이 길어지는 원인).
+  function fastModelTier(name) {
+    var low = String(name || '').toLowerCase();
+    if (/(pro|exp|thinking|image|imagen|audio|tts|veo|aqa|embedding|computer-use|learnlm)/.test(low)) return -1;
+    var t = -1;
+    if (/^gemini-2\.5-flash-lite/.test(low)) t = 0;
+    else if (/^gemini-2\.5-flash/.test(low)) t = 1;
+    else if (/^gemini-2\.0-flash-lite/.test(low)) t = 2;
+    else if (/^gemini-2\.0-flash/.test(low)) t = 3;
+    else if (/^gemini-flash-lite/.test(low)) t = 4;
+    else if (/^gemini-flash/.test(low)) t = 5;
+    if (t < 0) return -1;
+    if (/preview/.test(low)) t += 20;               // preview 변형은 정식 모델 뒤로
+    return t;
+  }
+
   function rankGeminiModels(names) {
-    var seen = {};
-    var uniq = [];
+    var seen = {}, out = [];
     for (var i = 0; i < names.length; i++) {
-      if (!seen[names[i]]) { seen[names[i]] = 1; uniq.push(names[i]); }
+      var n = names[i];
+      if (seen[n]) continue;
+      if (fastModelTier(n) < 0) continue;
+      seen[n] = 1;
+      out.push(n);
     }
-    function tier(n) {
-      var low = n.toLowerCase();
-      if (low.indexOf('flash') >= 0) return /(lite|preview|exp)/.test(low) ? 1 : 0;
-      if (low.indexOf('pro') >= 0) return /(preview|exp)/.test(low) ? 3 : 2;
-      return 4;
-    }
-    return uniq.sort(function (a, b) {
-      var ta = tier(a), tb = tier(b);
+    return out.sort(function (a, b) {
+      var ta = fastModelTier(a), tb = fastModelTier(b);
       if (ta !== tb) return ta - tb;
       var va = modelVersionScore(a), vb = modelVersionScore(b);
-      if (va !== vb) return vb - va;                 // 버전 높은 순
+      if (va !== vb) return vb - va;                 // 같은 계열이면 버전 높은 순
       if (a.length !== b.length) return a.length - b.length;   // 짧고 단순한 이름 먼저
       return a < b ? -1 : (a > b ? 1 : 0);
     });
@@ -2422,11 +2934,16 @@
   // 추론 지연(3~6초)을 없앤다. thinkingConfig 를 거부하는 모델(400)이 있으면 askGemini 안에서
   // 그 모델만 thinkingConfig 없이('plain') 한 번 더 시도한다.
   function buildGeminiAttempts(models) {
-    var names = (models && models.length) ? models.slice(0, GEMINI_MAX_MODELS) : GEMINI_DEFAULT_MODELS.slice();
+    var names = [];
+    var src = (models && models.length) ? models : GEMINI_DEFAULT_MODELS;
+    for (var k = 0; k < src.length && names.length < GEMINI_MAX_MODELS; k++) {
+      if (fastModelTier(src[k]) >= 0) names.push(src[k]);   // 경량 모델만, 최대 3개
+    }
+    if (!names.length) names = GEMINI_DEFAULT_MODELS.slice(0, GEMINI_MAX_MODELS);
     var attempts = [];
     for (var i = 0; i < names.length; i++) attempts.push({ model: names[i], thinkMode: thinkModeFor(names[i]) });
-    // 맨 마지막 안전장치: 앞선 시도들이 모두 빈 답변을 냈을 때만 첫 모델에 생각을 허용해 한 번 더 시도
-    if (names.length) attempts.push({ model: names[0], thinkMode: 'plain' });
+    // thinkingConfig를 거부하는 모델은 askGemini 안에서 같은 모델을 'plain'으로 한 번만 더 시도한다.
+    // (질문 하나에 최대 3개 모델·3번 요청을 넘지 않게 무조건 추가하던 4번째 시도는 없앴다)
     return attempts;
   }
 
@@ -2649,6 +3166,8 @@
     if (!key) return { ok: false, error: 'nokey', status: 0, emsg: '', model: '' };
 
     var startedAt = Date.now();
+    var deadline = startedAt + AI_TOTAL_BUDGET_MS;      // 이 질문의 전체 시간 상한(6초)
+    var ctx = { rate: 0 };                              // 연속 429 횟수(2회면 즉시 종료)
     var sys = AI_SYSTEM_BASE + ' 지금 시각은 ' + nowLine() + '이야.';
     var parts = [];
     if (dataUrl) {
@@ -2672,6 +3191,12 @@
       var rateErr = null;               // 429를 낸 모델이 있으면 마지막에 이걸 우선 알린다
 
       for (var i = 0; i < list.length; i++) {
+        var left = deadline - Date.now();
+        if (left < 500) {               // 전체 시간이 거의 다 됐으면 더 두드리지 않는다
+          if (rateErr) return rateErr;
+          return { ok: false, error: 'timeout', status: 0,
+            emsg: '전체 응답 시간 초과(' + (AI_TOTAL_BUDGET_MS / 1000) + '초)', model: lastErr.model };
+        }
         var attempt = list[i];
         var genCfg = { temperature: 0.85, maxOutputTokens: 120 };   // 짧은 1~2문장 즉답이 빨리 끝나도록
         var tc = thinkingConfigFor(attempt.thinkMode || 'off');
@@ -2692,9 +3217,9 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
-          }, AI_TIMEOUT_MS);
+          }, Math.max(600, Math.min(AI_TIMEOUT_MS, left)));
         } catch (e) {
-          if (isAbortError(e)) {          // 응답이 없는 모델은 8초에 끊고 바로 다음 모델로
+          if (isAbortError(e)) {          // 응답이 없는 모델은 3.5초에 끊고 바로 다음 모델로
             lastErr = { ok: false, error: 'timeout', status: 0,
               emsg: '응답 시간 초과(' + (AI_TIMEOUT_MS / 1000) + '초)', model: attempt.model };
             continue;
@@ -2716,8 +3241,11 @@
             for (var j = 0; j < ps.length; j++) if (ps[j] && ps[j].text) out += ps[j].text;
           } catch (e) {}
           out = out.trim();
-          if (out) return { ok: true, text: out, model: attempt.model,
-            thinkMode: attempt.thinkMode || 'off', ms: Date.now() - startedAt };
+          if (out) {
+            ctx.rate = 0;                 // 성공했으면 연속 429 기록은 의미 없다
+            return { ok: true, text: out, model: attempt.model,
+              thinkMode: attempt.thinkMode || 'off', ms: Date.now() - startedAt };
+          }
           var br = data && data.promptFeedback && data.promptFeedback.blockReason;
           if (br) return { ok: false, error: 'blocked', status: res.status, emsg: String(br), model: attempt.model, stop: true };
           lastErr.error = 'empty';      // 빈 답변이면 다음 모델로
@@ -2745,11 +3273,15 @@
         }
         if (res.status === 429) {
           // 모델마다 무료 할당량이 따로 있다 → 이 모델만 잠깐 쉬게 하고 **다음 모델로 계속** 시도한다.
-          // (예전에는 여기서 멈춰 "AI가 지금 잠시 바빠요"로 끝났다)
+          // 단, 429가 연속 2개 모델에서 나오면 프로젝트/계정 전체 무료 한도가 찬 것이므로
+          // 남은 모델을 더 두드리지 않고 바로 빠져나온다(v12: 생각 중이 길어지지 않게).
           rateErr = { ok: false, error: 'rate', status: 429, emsg: emsg, model: attempt.model };
           markModelRateLimited(attempt.model);
+          ctx.rate++;
+          if (ctx.rate >= 2) return rateErr;
           continue;
         }
+        ctx.rate = 0;                     // 429가 끊기면 연속 기록도 초기화
         continue;                       // 5xx 등도 다음 모델로 한 번 더
       }
       return rateErr || lastErr;
@@ -2796,14 +3328,26 @@
       return;
     }
 
-    // AI가 안 되더라도 물건 질문이면 눈앞의 물건은 로컬 COCO-SSD로 계속 대답한다.
+    // AI가 안 되더라도(429 포함) 손·물건·메뉴 질문은 로컬 인식과 내장 추천으로 계속 대답한다(v12).
     var t = normKo(raw);
+    if (isHandQuestion(t)) {
+      var hb = answerHand();
+      if (!hb.none) {
+        respond(hb.text, { heard: raw, expr: hb.expr || null });
+        return;
+      }
+    }
     if (isObjectQuestion(t)) {
       var ob = answerObject();
       if (!ob.none) {
         respond(ob.text, { heard: raw, expr: ob.expr || null });
         return;
       }
+    }
+    if (isMenuQuestion(t)) {
+      var mn = answerMenu(raw);
+      respond(mn.text, { heard: raw, expr: mn.expr || 'happy' });
+      return;
     }
 
     var b = builtinAnswer(raw);
@@ -2815,7 +3359,7 @@
     var msg;
     if (err === 'network') msg = 'AI 서버에 닿지 못했어요. 잠깐 뒤 다시 물어봐 주세요.';
     else if (err === 'timeout') msg = 'AI 응답이 ' + (AI_TIMEOUT_MS / 1000) + '초 넘게 없어서 끊었어요. 다시 한 번 물어봐 주세요!';
-    else if (err === 'rate') { S.aiCooldownUntil = Date.now() + 60000; msg = 'AI 무료 사용량이 잠시 찼어요. 1분쯤 뒤에 다시 물어봐 주세요! 물건·시간·날씨 질문은 지금도 바로 대답해요.'; }
+    else if (err === 'rate') { S.aiCooldownUntil = Date.now() + 60000; msg = '지금 무료 AI 사용량이 잠깐 찼어! 1분 뒤에 다시 물어보거나, 시간·날씨·점심메뉴·물건·손가락 인식을 물어봐 줘!'; }
     else if (err === 'blocked') msg = '그 질문에는 대답하기 어려워요. 다른 걸 물어봐 주세요!';
     else if (err === 'empty') msg = 'AI가 빈 대답을 보냈어요. 다시 한 번 물어봐 주세요!';
     else if (status) msg = 'AI 응답 오류(' + status + ')예요. ⚙️ AI 설정에서 🧪 연결 테스트를 해 보세요!';
@@ -2878,6 +3422,14 @@
       return;
     }
 
+    // 손 질문(손가락 몇 개야? / 내 손 보여? / 무슨 모양이야?)은 손 인식 결과로 0.1초에 답한다.
+    // "무슨 모양이야?"는 손이 안 보이면 물건·AI 쪽으로 넘긴다(사진 속 물건 모양을 물었을 수 있으므로)
+    if (isHandQuestion(t) && !(!freshHand() && /(무슨모양|어떤모양)/.test(t) && !/손가락|손바닥|주먹|브이|손모양/.test(t))) {
+      var hb = answerHand();
+      respond(hb.text, { heard: raw, expr: hb.expr || null });
+      return;
+    }
+
     // 즉답 가능한 질문(시간·날짜·요일·인사·작별·도움말·기분 등)은 AI 서버를 기다리지 않고 0초에 답한다.
     // 물건(object)·정체/모습(identity) 질문은 카메라가 켜져 있고 AI 키가 있을 때만 사진과 함께 AI로 보낸다.
     var bf = builtinAnswer(raw);
@@ -2886,6 +3438,13 @@
       (!!PHOTO_KINDS[bf.kind] && S.mode === 'camera' && !!S.aiKey);
     if (bf.matched && !useAIForPhoto) {
       respond(bf.text, { heard: raw, expr: bf.expr || null });
+      return;
+    }
+
+    // 점심·저녁·야식 메뉴 추천은 AI 한도와 무관하게 내장 추천으로 0.1초에 답한다(v12)
+    if (isMenuQuestion(t)) {
+      var mn = answerMenu(raw);
+      respond(mn.text, { heard: raw, expr: mn.expr || 'happy' });
       return;
     }
 
@@ -3040,6 +3599,19 @@
   document.addEventListener('fullscreenchange', function () {
     btnFull.classList.toggle('on', !!document.fullscreenElement);
   });
+
+  /* =========================================================
+     진단·테스트용 손 인식 훅 (사용자 화면 동작에는 영향 없음)
+     ========================================================= */
+  window.__pbHand = {
+    feed: function (landmarks) { onHands({ landmarks: landmarks || [] }); },
+    extended: handExtended,
+    classify: classifyGesture,
+    state: function () { return S.handState; },
+    fresh: freshHand,
+    ready: function () { return !!S.handModel; },
+    failed: function () { return !!S.handFailAt; }
+  };
 
   /* =========================================================
      시작
