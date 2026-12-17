@@ -502,7 +502,12 @@
     user-select: text; -webkit-user-select: text;
   }
   .card .ai-field input:focus{ border-color: rgba(150,240,255,.6); }
-  .card .ai-status{ font-size: 12px; margin: 0 0 12px; color:#9fe6c0; line-height:1.5; }
+  .card .ai-status{ font-size: 12px; margin: 0 0 12px; color:#9fe6c0; line-height:1.5; word-break: break-word; }
+  .card .ai-status.ai-ok{ color:#9fe6c0; }
+  .card .ai-status.ai-fail{ color:#ffb4b4; }
+  .card .ai-status.ai-wait{ color:#ffe08a; }
+  .card .row.start{ justify-content:flex-start; margin-bottom:8px; }
+  .card button[disabled]{ opacity:.55; }
 
   /* 세로 화면에서 자막/바 여백 미세 조정 */
   @media (orientation: portrait){
@@ -1435,6 +1440,10 @@
       '<div class="ai-status" id="aiStatus">' + (saved
         ? '✅ 지금은 Gemini AI와 대화하고 있어요.'
         : '아직 키가 없어요 · 지금은 내장 대화 모드로 동작합니다.') + '</div>' +
+      '<div class="row start">' +
+        '<button type="button" data-act="ai-test">🧪 연결 테스트</button>' +
+      '</div>' +
+      '<div class="ai-status" id="aiTestResult"></div>' +
       '<div class="row">' +
         '<button type="button" class="primary" data-act="ai-save">저장</button>' +
         (saved ? '<button type="button" data-act="ai-clear">키 지우기</button>' : '') +
@@ -1456,20 +1465,32 @@
     }, 120);
   }
 
+  // 붙여넣은 키에 섞여 들어오는 앞뒤 공백·줄바꿈·보이지 않는 문자(BOM/제로폭)를 모두 제거.
+  // 키는 영문·숫자·-·_ 만 쓰므로 안쪽 공백까지 지워도 안전하다.
+  function cleanKey(k) {
+    return String(k == null ? '' : k).replace(/[\s\u200b\u200c\u200d\ufeff]/g, '');
+  }
   function saveKey(k) {
+    var v = cleanKey(k);
     try {
-      if (k) localStorage.setItem(GEMINI_KEY_STORE, k);
+      if (v) localStorage.setItem(GEMINI_KEY_STORE, v);
       else localStorage.removeItem(GEMINI_KEY_STORE);
     } catch (e) {}
-    S.aiKey = k || '';
+    S.aiKey = v;
     updateUI();
   }
   function loadKey() {
-    try { return (localStorage.getItem(GEMINI_KEY_STORE) || '').trim(); } catch (e) { return ''; }
+    var raw = '';
+    try { raw = localStorage.getItem(GEMINI_KEY_STORE) || ''; } catch (e) { return ''; }
+    var v = cleanKey(raw).trim();
+    if (raw && raw !== v) {                     // 예전에 공백/줄바꿈이 섞여 저장된 키도 바로잡아 둔다
+      try { localStorage.setItem(GEMINI_KEY_STORE, v); } catch (e) {}
+    }
+    return v;
   }
   function saveAIFromModal() {
     var el = document.getElementById('aiKeyInput');
-    var v = el ? (el.value || '').trim() : '';
+    var v = cleanKey(el ? (el.value || '') : '');
     if (!v) {
       var st = document.getElementById('aiStatus');
       if (st) st.textContent = '⚠️ 키를 입력해 주세요.';
@@ -1480,6 +1501,57 @@
     respond('AI 연결 완료! 이제 눈앞에 있는 거나 궁금한 거 아무거나 물어보세요!', { expr: 'happy' });
   }
 
+  // ⚙️ AI 설정 안의 '연결 테스트': 지금 입력창에 있는 키로 가장 가벼운 텍스트 호출을 한 번 해 보고
+  // 성공한 모델 이름이나 정확한 HTTP 상태·에러 메시지를 그 자리에서 보여 준다.
+  function testAIFromModal() {
+    var el = document.getElementById('aiKeyInput');
+    var out = document.getElementById('aiTestResult');
+    var v = cleanKey(el ? (el.value || '') : '');
+    if (!v) {
+      if (out) { out.className = 'ai-status ai-fail'; out.textContent = '⚠️ 키를 먼저 입력해 주세요.'; }
+      return;
+    }
+    var btn = document.querySelector('#card button[data-act="ai-test"]');
+    if (btn) { btn.disabled = true; btn.textContent = '테스트 중…'; }
+    if (out) { out.className = 'ai-status ai-wait'; out.textContent = '🧪 연결 테스트 중… (몇 초 걸릴 수 있어요)'; }
+
+    askGemini('안녕', null, v).then(function (res) {
+      if (btn) { btn.disabled = false; btn.textContent = '🧪 연결 테스트'; }
+      var o = document.getElementById('aiTestResult');
+      if (!o) return;
+      var e = res || {};
+      if (e.ok) {
+        o.className = 'ai-status ai-ok';
+        o.textContent = '✅ 연결 성공! (' + e.model + ')';
+        // 아직 저장 안 한 키라면 저장해야 적용된다는 걸 알려 준다
+        var savedKey = '';
+        try { savedKey = localStorage.getItem(GEMINI_KEY_STORE) || ''; } catch (err) {}
+        var st = document.getElementById('aiStatus');
+        if (st && cleanKey(savedKey) !== v) {
+          st.textContent = '✅ 키가 작동해요 · [저장]을 누르면 이 키로 대화를 시작합니다.';
+        }
+        return;
+      }
+      o.className = 'ai-status ai-fail';
+      if (e.error === 'network') {
+        o.textContent = '❌ AI 서버에 닿지 못했어요 (네트워크 오류). 인터넷 연결을 확인해 주세요.';
+      } else if (e.error === 'nokey') {
+        o.textContent = '⚠️ 키를 먼저 입력해 주세요.';
+      } else {
+        var why = String(e.emsg || '').trim();
+        if (why.length > 160) why = why.slice(0, 160) + '…';
+        o.textContent = '❌ 연결 실패' +
+          (e.status ? ' (HTTP ' + e.status + ')' : '') +
+          (e.model ? ' · ' + e.model : '') +
+          (why ? ': ' + why : '');
+      }
+    }).catch(function (err) {
+      if (btn) { btn.disabled = false; btn.textContent = '🧪 연결 테스트'; }
+      var o2 = document.getElementById('aiTestResult');
+      if (o2) { o2.className = 'ai-status ai-fail'; o2.textContent = '❌ 연결 실패: ' + String((err && err.message) || err); }
+    });
+  }
+
   card.addEventListener('click', function (ev) {
     var b = ev.target.closest ? ev.target.closest('button') : null;
     if (!b) return;
@@ -1488,6 +1560,7 @@
     else if (act === 'close') { hideHelp(); }
     else if (act === 'retry') { hideHelp(); retryModel(); }
     else if (act === 'ai-save') { saveAIFromModal(); }
+    else if (act === 'ai-test') { testAIFromModal(); }
     else if (act === 'ai-clear') {
       saveKey('');
       hideHelp();
@@ -2158,9 +2231,19 @@
     } catch (e) { return null; }
   }
 
-  async function askGemini(question, dataUrl) {
-    var key = S.aiKey || loadKey();
-    if (!key) return { ok: false, error: 'nokey' };
+  // Gemini 모델 폴백 목록: 2.5-flash 는 thinkingConfig 없이 가장 단순하게 먼저 시도한다.
+  // (일부 환경·API 버전에서 thinkingConfig 가 400 오류를 내는 경우가 있어서)
+  var GEMINI_ATTEMPTS = [
+    { model: 'gemini-2.5-flash' },
+    { model: 'gemini-2.0-flash' },
+    { model: 'gemini-1.5-flash' },
+    { model: 'gemini-2.5-flash-lite' },
+    { model: 'gemini-2.5-flash', noThink: true }   // 마지막 수단: 생각 토큰을 꺼서 빈 답변 방지
+  ];
+
+  async function askGemini(question, dataUrl, keyOverride) {
+    var key = cleanKey(keyOverride != null ? keyOverride : (S.aiKey || loadKey()));
+    if (!key) return { ok: false, error: 'nokey', status: 0, emsg: '', model: '' };
 
     var sys = AI_SYSTEM_BASE + ' 지금 시각은 ' + nowLine() + '이야.';
     var parts = [];
@@ -2174,34 +2257,38 @@
         : '다음 질문에 대답해: ' + question
     });
 
-    var attempts = [
-      { model: 'gemini-2.5-flash', thinking: true },
-      { model: 'gemini-2.0-flash', thinking: false }
-    ];
-    var lastErr = { ok: false, error: 'server' };
+    // 각 시도의 status·emsg(구글 API 에러 메시지)·model 을 그대로 보존해 사용자에게 보여 준다.
+    var lastErr = { ok: false, error: 'server', status: 0, emsg: '', model: '' };
 
-    for (var i = 0; i < attempts.length; i++) {
+    for (var i = 0; i < GEMINI_ATTEMPTS.length; i++) {
+      var attempt = GEMINI_ATTEMPTS[i];
       var payload = {
         systemInstruction: { parts: [{ text: sys }] },
         contents: [{ role: 'user', parts: parts }],
         generationConfig: { temperature: 0.85, maxOutputTokens: 256 }
       };
-      if (attempts[i].thinking) payload.generationConfig.thinkingConfig = { thinkingBudget: 0 };
-      var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + attempts[i].model + ':generateContent';
+      if (attempt.noThink) payload.generationConfig.thinkingConfig = { thinkingBudget: 0 };
+
+      // Google 공식 브라우저 REST 방식: 키는 ?key= 쿼리로, 헤더는 Content-Type 만
+      var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + attempt.model +
+        ':generateContent?key=' + encodeURIComponent(key);
 
       var res;
       try {
         res = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
       } catch (e) {
-        return { ok: false, error: 'network' };
+        return { ok: false, error: 'network', status: 0, emsg: String((e && e.message) || e), model: attempt.model };
       }
 
       var data = null;
       try { data = await res.json(); } catch (e) { data = null; }
+      var emsg = '';
+      try { emsg = (data && data.error && data.error.message) || ''; } catch (e) {}
+      lastErr = { ok: false, error: 'server', status: res.status, emsg: emsg, model: attempt.model };
 
       if (res.ok) {
         var out = '';
@@ -2211,40 +2298,66 @@
           for (var j = 0; j < ps.length; j++) if (ps[j] && ps[j].text) out += ps[j].text;
         } catch (e) {}
         out = out.trim();
-        if (out) return { ok: true, text: out, model: attempts[i].model };
+        if (out) return { ok: true, text: out, model: attempt.model };
         var br = data && data.promptFeedback && data.promptFeedback.blockReason;
-        return { ok: false, error: br ? 'blocked' : 'empty' };
+        if (br) return { ok: false, error: 'blocked', status: res.status, emsg: String(br), model: attempt.model };
+        lastErr.error = 'empty';      // 빈 답변이면 다음 모델로
+        continue;
       }
 
-      var emsg = '';
-      try { emsg = (data && data.error && data.error.message) || ''; } catch (e) {}
       if (res.status === 400 || res.status === 404) {
-        if (/api key|api_key|permission/i.test(emsg)) return { ok: false, error: 'auth' };
-        lastErr = { ok: false, error: 'server', status: res.status };
-        continue; // 모델/설정 문제면 다음 모델로 재시도
+        // 키·권한 문제면 다른 모델을 불러도 같으므로 바로 알린다
+        if (/api[ _-]?key|api_key|invalid argument.*key|permission/i.test(emsg)) {
+          lastErr.error = 'auth';
+          return lastErr;
+        }
+        continue;                     // 모델/설정 문제면 다음 모델로 재시도
       }
-      if (res.status === 401 || res.status === 403) return { ok: false, error: 'auth' };
-      if (res.status === 429) return { ok: false, error: 'rate' };
-      return { ok: false, error: 'server', status: res.status };
+      if (res.status === 401 || res.status === 403) {
+        lastErr.error = 'auth';
+        return lastErr;
+      }
+      if (res.status === 429) {
+        lastErr.error = 'rate';
+        return lastErr;
+      }
+      continue;                       // 5xx 등도 다음 모델로 한 번 더
     }
     return lastErr;
   }
 
   function handleAIFailure(raw, res) {
     var err = (res && res.error) || 'server';
+    var status = (res && res.status) || 0;
     if (err === 'auth') {
-      respond('AI 키가 올바르지 않은 것 같아요. 위쪽 ⚙️ AI 설정에서 키를 다시 확인해 주세요.', { heard: raw, expr: 'surprised' });
+      respond('AI 키가 올바르지 않은 것 같아요' + (status ? '(HTTP ' + status + ')' : '') +
+        '. 위쪽 ⚙️ AI 설정에서 🧪 연결 테스트로 확인해 주세요.', { heard: raw, expr: 'surprised' });
       return;
     }
+
+    // AI가 안 되더라도 물건 질문이면 눈앞의 물건은 로컬 COCO-SSD로 계속 대답한다.
+    var t = normKo(raw);
+    if (isObjectQuestion(t)) {
+      var ob = answerObject();
+      if (!ob.none) {
+        respond(ob.text, { heard: raw, expr: ob.expr || null });
+        return;
+      }
+    }
+
     var b = builtinAnswer(raw);
     if (b.matched) {
       respond(b.text, { heard: raw, expr: b.expr || null });
       return;
     }
-    var msg =
-      err === 'rate' ? 'AI가 지금 잠시 바빠요. 조금 뒤에 다시 물어봐 주세요!' :
-      err === 'blocked' ? '그 질문에는 대답하기 어려워요. 다른 걸 물어봐 주세요!' :
-      'AI에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 물어봐 주세요!';
+
+    var msg;
+    if (err === 'network') msg = 'AI 서버에 닿지 못했어요. 잠깐 뒤 다시 물어봐 주세요.';
+    else if (err === 'rate') msg = 'AI가 지금 잠시 바빠요. 조금 뒤에 다시 물어봐 주세요!';
+    else if (err === 'blocked') msg = '그 질문에는 대답하기 어려워요. 다른 걸 물어봐 주세요!';
+    else if (err === 'empty') msg = 'AI가 빈 대답을 보냈어요. 다시 한 번 물어봐 주세요!';
+    else if (status) msg = 'AI 응답 오류(' + status + ')예요. ⚙️ AI 설정에서 🧪 연결 테스트를 해 보세요!';
+    else msg = 'AI 응답 오류예요. ⚙️ AI 설정에서 🧪 연결 테스트를 해 보세요!';
     respond(msg, { heard: raw, expr: 'sad' });
   }
 
