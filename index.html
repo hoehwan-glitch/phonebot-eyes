@@ -1453,7 +1453,7 @@
         '<button type="button" data-act="close">닫기</button>' +
       '</div>' +
       '<p class="lead" style="margin-top:12px;margin-bottom:0">키 발급: <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio → Get API key</a></p>' +
-      '<div class="note">키는 이 브라우저(localStorage)에만 저장되며, 서버나 GitHub에는 올라가지 않아요. 질문할 때만 Google Gemini API로 전송됩니다. · 앱 v5 (2026-12-17)</div>';
+      '<div class="note">키는 이 브라우저(localStorage)에만 저장되며, 서버나 GitHub에는 올라가지 않아요. 질문할 때만 Google Gemini API로 전송됩니다. · 앱 v6 (2026-12-17)</div>';
     overlay.classList.add('show');
     setTimeout(function () {
       var el = document.getElementById('aiKeyInput');
@@ -1765,7 +1765,9 @@
     (async function tick() {
       var wait = 420;
       if (S.mode === 'camera' && !document.hidden && S.model) {
-        if (!S.busy && cam.videoWidth > 0 && cam.readyState >= 2) {
+        // AI가 답을 만드는 동안(S.aiBusy)에는 COCO-SSD 감지를 건너뛰어 폰 CPU·UI가 버벅이지 않게 한다
+        var aiPaused = !!(S.aiKey && S.aiBusy);
+        if (!aiPaused && !S.busy && cam.videoWidth > 0 && cam.readyState >= 2) {
           S.busy = true;
           try {
             var preds = await S.model.detect(cam, DET_RAW_BOXES, DET_RAW_MIN);
@@ -2220,19 +2222,50 @@
     return { text: t, expr: expr };
   }
 
+  // AI에 사진을 보낼 때는 작고 가볍게: 가로 384px · JPEG 품질 0.55
+  // (모바일 5G/LTE 업로드 지연을 줄이기 위해 640px·0.7에서 낮춤)
+  var AI_FRAME_WIDTH = 384;
+  var AI_FRAME_QUALITY = 0.55;
+
   function captureFrameForAI() {
     if (S.mode !== 'camera') return null;
     if (!cam.videoWidth || cam.readyState < 2) return null;
     try {
-      var w = 640;
-      var h = Math.round(w * cam.videoHeight / cam.videoWidth) || 480;
+      var w = AI_FRAME_WIDTH;
+      var h = Math.round(w * cam.videoHeight / cam.videoWidth) || 288;
       if (!S.aiCanvas) S.aiCanvas = document.createElement('canvas');
       S.aiCanvas.width = w;
       S.aiCanvas.height = h;
       var ctx = S.aiCanvas.getContext('2d');
       ctx.drawImage(cam, 0, 0, w, h);
-      return S.aiCanvas.toDataURL('image/jpeg', 0.7);
+      return S.aiCanvas.toDataURL('image/jpeg', AI_FRAME_QUALITY);
     } catch (e) { return null; }
+  }
+
+  /* ---------------------------------------------------------
+     이 질문에 카메라 사진을 같이 보낼지 판단
+     - 사물·화면·모습을 묻는 "시각 질문"에만 사진을 첨부한다.
+     - "오늘 점심 뭐 먹을까", "몇 시야", "재밌는 얘기 해줘" 같은 일반 질문은
+       텍스트만 보내 업로드·비전 처리 시간을 0으로 줄인다.
+     --------------------------------------------------------- */
+  // normKo(공백·문장부호 제거, 소문자) 기준 키워드
+  var VISUAL_WORDS = [
+    '이거', '이게', '이것', '저거', '저게', '저것', '요거', '그거',
+    '뭐야', '뭐지', '뭐에요', '뭔가요', '무슨',
+    '보여', '보이', '봐', '몇개', '색깔', '색이',
+    '글자', '읽어', '찾아', '생겼', '어때', '사진', '화면', '들고', '앞에'
+  ];
+
+  function isVisualQuestion(raw, via) {
+    if (via === 'visual') return true;          // 👀 이게 뭐야? 버튼 · 화면(로봇 눈) 탭
+    var t = normKo(raw);
+    if (!t) return false;
+    if (isObjectQuestion(t)) return true;        // 물건을 묻는 말은 언제나 사진과 함께
+    for (var i = 0; i < VISUAL_WORDS.length; i++) {
+      if (t.indexOf(VISUAL_WORDS[i]) >= 0) return true;
+    }
+    if (/몇(개|마리|잔|권|대|명|가지)/.test(t)) return true;
+    return false;
   }
 
   /* ---------------------------------------------------------
@@ -2337,13 +2370,15 @@
     return ranked;
   }
 
-  // 이번 질문에 시도할 모델 순서를 만든다. thinkingConfig 는 넣지 않고 가장 단순하게 먼저,
-  // 마지막 한 번만 생각 토큰을 꺼서 빈 답변을 막는다.
+  // 이번 질문에 시도할 모델 순서를 만든다.
+  // 기본은 thinkingBudget 0(생각 끄기)으로 바로 답하게 해 추론 지연(3~6초)을 없앤다.
+  // thinkingConfig 를 거부하는 모델(400)이 있으면 askGemini 안에서 그 모델만 thinkingConfig 없이 한 번 더 시도한다.
   function buildGeminiAttempts(models) {
     var names = (models && models.length) ? models.slice(0, GEMINI_MAX_MODELS) : GEMINI_DEFAULT_MODELS.slice();
     var attempts = [];
-    for (var i = 0; i < names.length; i++) attempts.push({ model: names[i] });
-    if (names.length) attempts.push({ model: names[0], noThink: true });
+    for (var i = 0; i < names.length; i++) attempts.push({ model: names[i], thinkOff: true });
+    // 맨 마지막 안전장치: 앞선 시도들이 모두 빈 답변을 냈을 때만 첫 모델에 생각을 허용해 한 번 더 시도
+    if (names.length) attempts.push({ model: names[0], thinkOff: false });
     return attempts;
   }
 
@@ -2370,15 +2405,17 @@
 
     // 각 시도의 status·emsg(구글 API 에러 메시지)·model 을 그대로 보존해 사용자에게 보여 준다.
     var lastErr = { ok: false, error: 'server', status: 0, emsg: '', model: '' };
+    var triedPlain = {};              // thinkingConfig 없이 다시 시도한 모델 기록(무한 재시도 방지)
 
     for (var i = 0; i < attemptsList.length; i++) {
       var attempt = attemptsList[i];
+      var genCfg = { temperature: 0.85, maxOutputTokens: 120 };   // 짧은 1~2문장 즉답이 빨리 끝나도록
+      if (attempt.thinkOff) genCfg.thinkingConfig = { thinkingBudget: 0 };
       var payload = {
         systemInstruction: { parts: [{ text: sys }] },
         contents: [{ role: 'user', parts: parts }],
-        generationConfig: { temperature: 0.85, maxOutputTokens: 256 }
+        generationConfig: genCfg
       };
-      if (attempt.noThink) payload.generationConfig.thinkingConfig = { thinkingBudget: 0 };
 
       // Google 공식 브라우저 REST 방식: 키는 ?key= 쿼리로, 헤더는 Content-Type 만
       var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + attempt.model +
@@ -2421,6 +2458,11 @@
         if (/api[ _-]?key|api_key|invalid argument.*key|permission/i.test(emsg)) {
           lastErr.error = 'auth';
           return lastErr;
+        }
+        // thinkingConfig 를 지원하지 않는 모델이면 같은 모델을 thinkingConfig 없이 바로 한 번 더 시도
+        if (res.status === 400 && attempt.thinkOff && /thinking/i.test(emsg) && !triedPlain[attempt.model]) {
+          triedPlain[attempt.model] = 1;
+          attemptsList.splice(i + 1, 0, { model: attempt.model, thinkOff: false });
         }
         continue;                     // 모델/설정 문제면 다음 모델로 재시도
       }
@@ -2472,9 +2514,10 @@
     respond(msg, { heard: raw, expr: 'sad' });
   }
 
-  function askAI(raw) {
+  function askAI(raw, via) {
     var token = ++S.aiToken;
-    var frame = captureFrameForAI();
+    // 시각 질문에만 카메라 프레임을 첨부한다. 일반 질문은 텍스트만(더 빠름)
+    var frame = isVisualQuestion(raw, via) ? captureFrameForAI() : null;
     S.aiBusy = true;
     S.subHoldUntil = Date.now() + 25000;
     S.lastSeen = Date.now();
@@ -2521,7 +2564,7 @@
 
     // Gemini AI 연결 시: 어떤 질문이든 AI가 대답
     if (S.aiKey) {
-      askAI(raw);
+      askAI(raw, via);
       return;
     }
 
@@ -2538,7 +2581,7 @@
       setSub('👀 먼저 ▶ 시작을 눌러 카메라를 켜 주세요', true);
       return;
     }
-    handleHeard('이게 뭐야?', 'touch');
+    handleHeard('이게 뭐야?', 'visual');   // 시각 질문 표시 — 카메라 사진을 함께 전송
   }
 
   function sendTyped() {
