@@ -162,7 +162,7 @@
     box-shadow:
       0 0 calc(var(--eye)*.14) rgba(150,240,255,.95),
       0 0 calc(var(--eye)*.40) rgba(60,190,255,.5);
-    filter: drop-shadow(0 0 calc(var(--eye)*.05) rgba(200,250,255,.9));
+    
   }
   #eyes.expr-happy .pupil{ opacity:0; }
   #eyes.expr-happy .halo{ opacity:1; transform: scale(1.08); }
@@ -219,7 +219,7 @@
     border-bottom: 0;
     border-radius: 50% 50% 0 0 / 100% 100% 0 0;
     box-shadow: 0 0 calc(var(--eye)*.12) rgba(150,240,255,.85);
-    filter: drop-shadow(0 0 calc(var(--eye)*.05) rgba(200,250,255,.9));
+    
   }
   #eyes.expr-wink #eyeR .pupil{ opacity:0; }
 
@@ -575,8 +575,6 @@
 
   <noscript><div style="position:fixed;inset:0;display:grid;place-items:center;color:#cfefff;font-size:14px;">이 화면은 자바스크립트가 필요합니다.</div></noscript>
 
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 <script>
 (function () {
   'use strict';
@@ -672,7 +670,7 @@
   var OBJ_MIN = 0.28;        // 물건으로 인정하는 최소 점수
   var PERSON_MIN = 0.50;     // 사람은 이 점수 이상일 때만 표시 (사람이 화면을 채워 물건을 가리는 문제 방지)
   var OBJ_MEMORY_MS = 2500;  // 방금 본 물건을 기억해 두는 시간
-  var DETECT_EVERY = 160;    // 목표 인식 주기(ms). 실제 대기는 인식 시간에 맞춰 자동 조절
+  var DETECT_EVERY = 100;    // 목표 인식 주기(ms). 실제 대기는 인식 시간에 맞춰 자동 조절
   var DETECT_INPUT_W = 416;  // 인식에 넣는 화면 너비(px). 원본(960~1280)을 그대로 넣으면 폰이 버거워 느려짐
   var GEMINI_KEY_STORE = 'phonebot_eyes_gemini_key_v1';
   var GEMINI_MODEL_CACHE = 'phonebot_eyes_working_model_v1';   // 마지막으로 성공한 모델 기억(질문마다 목록 조회를 하지 않게)
@@ -1467,7 +1465,7 @@
         '<button type="button" data-act="close">닫기</button>' +
       '</div>' +
       '<p class="lead" style="margin-top:12px;margin-bottom:0">키 발급: <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio → Get API key</a></p>' +
-      '<div class="note">키는 이 브라우저(localStorage)에만 저장되며, 서버나 GitHub에는 올라가지 않아요. 질문할 때만 Google Gemini API로 전송됩니다. · 앱 v9 (2026-12-17)</div>';
+      '<div class="note">키는 이 브라우저(localStorage)에만 저장되며, 서버나 GitHub에는 올라가지 않아요. 질문할 때만 Google Gemini API로 전송됩니다. · 앱 v10 (2026-12-17)</div>';
     overlay.classList.add('show');
     setTimeout(function () {
       var el = document.getElementById('aiKeyInput');
@@ -1734,37 +1732,36 @@
   /* =========================================================
      모델
      ========================================================= */
-  function libsReady() {
-    return (typeof window.tf !== 'undefined') && (typeof window.cocoSsd !== 'undefined');
+  function libsReady() { return true; }  // MediaPipe는 동적 import로 불러온다
+
+  // MediaPipe ObjectDetector(EfficientDet-Lite0, GPU) — TFJS COCO-SSD보다 훨씬 빠름
+  function loadMediaPipe() {
+    return import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs')
+      .then(function (mp) {
+        return mp.FilesetResolver.forVisionTasks(
+          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+        ).then(function (vision) {
+          return mp.ObjectDetector.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite',
+              delegate: 'GPU'
+            },
+            runningMode: 'VIDEO',
+            scoreThreshold: DET_RAW_MIN,
+            maxResults: DET_RAW_BOXES
+          });
+        });
+      });
   }
 
   function ensureModel(quiet) {
     if (S.model) return Promise.resolve(S.model);
     if (S.modelLoading) return S.modelLoading;
-    if (!libsReady()) {
-      if (!quiet) showHelp('model');
-      return Promise.reject(new Error('libs'));
-    }
     if (!quiet) {
       S.subHoldUntil = Date.now() + 4000;
       setSub('🧠 인식 모델을 준비하는 중…');
     }
-    // WebGL 가속을 켜고(안 되면 기본 백엔드 유지), 모델을 불러온 뒤
-    // 빈 화면으로 한 번 예열해 첫 실제 인식이 느리지 않게 한다.
-    var setup = Promise.resolve();
-    try {
-      if (window.tf) {
-        if (tf.enableProdMode) tf.enableProdMode();
-        if (tf.setBackend) setup = tf.setBackend('webgl').then(function () { return tf.ready(); }).catch(function () {});
-      }
-    } catch (e) {}
-    S.modelLoading = setup
-      .then(function () { return window.cocoSsd.load({ base: 'lite_mobilenet_v2' }); })
-      .then(function (m) {
-        var warm = document.createElement('canvas');
-        warm.width = DETECT_INPUT_W; warm.height = Math.round(DETECT_INPUT_W * 9 / 16);
-        return m.detect(warm, 1, 0.9).catch(function () {}).then(function () { return m; });
-      })
+    S.modelLoading = loadMediaPipe()
       .then(function (m) {
         S.model = m;
         S.modelLoading = null;
@@ -1805,22 +1802,16 @@
           S.busy = true;
           var t0 = performance.now();
           try {
-            // 원본 화면을 그대로 넣지 않고 작게 줄여 인식한다(속도 핵심).
-            // 느린 폰에서는 입력 크기를 한 단계 더 줄인다.
-            var inW = S.detMs > 600 ? 256 : (S.detMs > 350 ? 320 : DETECT_INPUT_W);
-            var inH = Math.max(2, Math.round(inW * cam.videoHeight / cam.videoWidth));
-            if (!S.detCanvas) S.detCanvas = document.createElement('canvas');
-            if (S.detCanvas.width !== inW || S.detCanvas.height !== inH) {
-              S.detCanvas.width = inW; S.detCanvas.height = inH;
-            }
-            S.detCanvas.getContext('2d').drawImage(cam, 0, 0, inW, inH);
-            var preds = await S.model.detect(S.detCanvas, DET_RAW_BOXES, DET_RAW_MIN);
-            // 박스 좌표를 원본 화면 기준으로 되돌린다
-            var sx = cam.videoWidth / inW, sy = cam.videoHeight / inH;
-            for (var pi = 0; pi < preds.length; pi++) {
-              var bb = preds[pi].bbox;
-              preds[pi].bbox = [bb[0] * sx, bb[1] * sy, bb[2] * sx, bb[3] * sy];
-            }
+            var result = S.model.detectForVideo(cam, performance.now());
+            var preds = (result.detections || []).map(function (d) {
+              var c = (d.categories && d.categories[0]) || {};
+              var b = d.boundingBox || {};
+              return {
+                'class': c.categoryName || '',
+                score: c.score || 0,
+                bbox: [b.originX || 0, b.originY || 0, b.width || 0, b.height || 0]
+              };
+            });
             var list = [];
             for (var i = 0; i < preds.length; i++) {
               var sc = preds[i].score || 0;
