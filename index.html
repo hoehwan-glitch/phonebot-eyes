@@ -1,0 +1,1268 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>로봇 눈 · 물건 인식</title>
+<style>
+  :root{
+    --eye: clamp(64px, min(30vh, 24vw), 300px);
+    --gap: calc(var(--eye) * 0.34);
+    --cyan: 108, 232, 255;
+    --ice: 168, 244, 255;
+    --bar-bg: rgba(8, 14, 24, .55);
+  }
+  *{ box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body{ margin:0; padding:0; height:100%; width:100%; overflow:hidden; background:#05070d; }
+  body{
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "Segoe UI", Roboto, sans-serif;
+    color:#dff6ff;
+    user-select:none; -webkit-user-select:none;
+    overscroll-behavior:none;
+    touch-action: manipulation;
+  }
+
+  /* ---------- 배경 ---------- */
+  #bg{
+    position:fixed; inset:0; z-index:0;
+    background:
+      radial-gradient(120% 80% at 50% 44%, #0c1522 0%, #06090f 52%, #030407 100%);
+  }
+  #ambient{
+    position:fixed; left:50%; top:50%; z-index:1;
+    width:200vmin; height:170vmin; transform:translate(-50%,-50%);
+    background: radial-gradient(closest-side,
+      rgba(64,205,255,.13) 0%,
+      rgba(50,150,255,.07) 34%,
+      rgba(40,120,255,.02) 58%,
+      rgba(40,120,255,0) 78%);
+    pointer-events:none;
+    opacity:.95;
+    transition: opacity .6s ease;
+  }
+  body[data-mode="camera"] #ambient{ opacity:1; }
+  #vignette{
+    position:fixed; inset:0; z-index:2; pointer-events:none;
+    background: radial-gradient(115% 95% at 50% 50%, transparent 55%, rgba(0,0,0,.55) 100%);
+  }
+
+  /* ---------- 눈 ---------- */
+  #stage{
+    position:fixed; inset:0; z-index:3;
+    display:grid; place-items:center;
+  }
+  #eyeWrap{
+    display:grid; place-items:center;
+    transform-origin:50% 50%;
+  }
+  #eyeWrap.happy{ animation: pop .62s cubic-bezier(.34,1.56,.64,1); }
+  @keyframes pop{
+    0%{ transform: scale(1) }
+    28%{ transform: scale(1.10) }
+    62%{ transform: scale(.965) }
+    100%{ transform: scale(1) }
+  }
+  #eyes{
+    display:flex; align-items:center; justify-content:center;
+    gap: var(--gap);
+    will-change: transform;
+  }
+  .eye{
+    position:relative;
+    width: var(--eye); height: var(--eye);
+    flex: 0 0 auto;
+  }
+  .halo{
+    position:absolute; inset:-42%;
+    border-radius:50%;
+    background: radial-gradient(closest-side, rgba(var(--cyan), .26), rgba(60,170,255,.09) 55%, transparent 74%);
+    filter: blur(7px);
+    opacity:.92;
+    transition: opacity .4s ease, transform .4s ease;
+  }
+  .lid{
+    position:absolute; inset:0;
+    transform-origin:50% 50%;
+    transition: transform .075s ease;
+  }
+  .ring{
+    position:absolute; inset:0;
+    border-radius:50%;
+    border: calc(var(--eye) * .105) solid rgba(var(--ice), 1);
+    box-shadow:
+      0 0 calc(var(--eye)*.10) rgba(var(--cyan), .95),
+      0 0 calc(var(--eye)*.30) rgba(60,190,255,.55),
+      0 0 calc(var(--eye)*.62) rgba(40,150,255,.28),
+      inset 0 0 calc(var(--eye)*.24) rgba(120,225,255,.55),
+      inset 0 0 calc(var(--eye)*.05) rgba(255,255,255,.92);
+    transition: border-color .35s ease, box-shadow .35s ease;
+  }
+  #eyes.glow .ring{
+    border-color: rgba(255,255,255,1);
+    box-shadow:
+      0 0 calc(var(--eye)*.16) rgba(200,250,255,1),
+      0 0 calc(var(--eye)*.44) rgba(90,215,255,.75),
+      0 0 calc(var(--eye)*.85) rgba(60,170,255,.45),
+      inset 0 0 calc(var(--eye)*.30) rgba(170,240,255,.75),
+      inset 0 0 calc(var(--eye)*.06) rgba(255,255,255,1);
+  }
+  #eyes.glow .halo{ opacity:1; transform: scale(1.06); }
+  .pupil{
+    position:absolute; left:50%; top:50%;
+    width: calc(var(--eye)*.27); height: calc(var(--eye)*.27);
+    margin-top: calc(var(--eye)*-.135); margin-left: calc(var(--eye)*-.135);
+    border-radius:50%;
+    background: radial-gradient(circle at 40% 34%, #ffffff 0%, #f4ffff 16%, #bdf3ff 40%, rgba(110,220,255,.52) 68%, rgba(60,170,255,0) 86%);
+    filter: blur(.6px);
+    opacity:.98;
+    mix-blend-mode: screen;
+    box-shadow: 0 0 calc(var(--eye)*.16) rgba(150,240,255,.65);
+    will-change: transform;
+  }
+  .eye.blink .lid{ transform: scaleY(.075); }
+  .eye.blink .ring{ border-width: calc(var(--eye) * .085); }
+  .eye.squint .lid{ transform: scaleY(.62); }
+
+  /* ---------- 자막 알약 ---------- */
+  #subtitle{
+    position:fixed; left:50%; z-index:12;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+    transform: translate(-50%, 12px);
+    opacity:0; pointer-events:none;
+    width: max-content; max-width: 90vw;
+    padding: 11px 22px;
+    border-radius: 999px;
+    background: rgba(10,18,30,.74);
+    border: 1px solid rgba(var(--cyan), .22);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    box-shadow: 0 10px 34px rgba(0,0,0,.5), 0 0 22px rgba(60,190,255,.10);
+    font-size: clamp(13px, 2.15vmin, 17px);
+    font-weight: 700; letter-spacing: .1px;
+    color:#eafdff; white-space:normal; word-break:keep-all; text-align:center; line-height:1.35;
+    transition: opacity .25s ease, transform .25s ease, color .25s ease;
+  }
+  #subtitle.show{ opacity:1; transform: translate(-50%, 0); }
+  #subtitle.dim{ color:#93b7c9; font-weight:600; }
+  #subtitle .q{ color:#a9f0ff; }
+
+  /* ---------- 조작 바 ---------- */
+  #bar{
+    position:fixed; left:50%; z-index:20;
+    top: calc(env(safe-area-inset-top, 0px) + 12px);
+    transform: translate(-50%, 0);
+    display:flex; flex-wrap:wrap; justify-content:center; gap:6px;
+    width: max-content; max-width: min(94vw, 780px);
+    padding:6px; border-radius:18px;
+    background: var(--bar-bg);
+    border: 1px solid rgba(var(--cyan), .14);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    box-shadow: 0 8px 30px rgba(0,0,0,.4);
+    transition: opacity .35s ease, transform .35s ease;
+  }
+  #bar.idle{ opacity:0; transform: translate(-50%, -10px); pointer-events:none; }
+  button{
+    appearance:none; -webkit-appearance:none;
+    font: inherit; font-size: clamp(11px, 1.85vmin, 13px); font-weight: 700;
+    color:#cfefff; background: rgba(18,30,44,.72);
+    border: 1px solid rgba(var(--cyan), .18);
+    border-radius: 12px;
+    padding: 8px 12px;
+    display:inline-flex; align-items:center; gap:5px;
+    white-space:nowrap; cursor:pointer;
+    transition: background .18s, border-color .18s, color .18s, opacity .18s;
+    line-height:1.15;
+  }
+  button:hover{ background: rgba(28,46,68,.9); }
+  button:active{ transform: translateY(1px); }
+  button.on{
+    color:#f2ffff;
+    border-color: rgba(150,240,255,.6);
+    background: rgba(28,92,124,.6);
+    box-shadow: inset 0 0 16px rgba(80,210,255,.22);
+  }
+  button:disabled{ opacity:.38; cursor:default; }
+  button .ico{ font-size: 1.05em; line-height:1; }
+
+  /* ---------- 카메라 미리보기(PiP) ---------- */
+  #pip{
+    position:fixed; z-index:15;
+    left: 14px; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    width: clamp(132px, 22vmin, 200px);
+    aspect-ratio: 4 / 3;
+    border-radius: 14px; overflow: hidden;
+    background:#000;
+    border: 1px solid rgba(var(--cyan), .30);
+    box-shadow: 0 12px 34px rgba(0,0,0,.55), 0 0 22px rgba(60,190,255,.14);
+    transition: opacity .3s ease, transform .3s ease;
+  }
+  @media (orientation: portrait){
+    :root{ --eye: clamp(72px, 32vw, 320px); }
+    #pip{
+      left:auto; right:14px; top:auto;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 94px);
+      width: clamp(104px, 26vw, 150px);
+    }
+    #bar button{ padding:7px 10px; font-size:11px; border-radius:11px; }
+    #bar{ gap:5px; padding:5px; }
+  }
+  #pip.off{
+    left:-9999px !important; top:-9999px !important;
+    right:auto !important; bottom:auto !important;
+    opacity:0; pointer-events:none;
+  }
+  #cam, #pipCanvas{
+    position:absolute; inset:0; width:100%; height:100%;
+    display:block;
+  }
+  #cam{ object-fit: cover; background:#000; }
+  #cam.mirror{ transform: scaleX(-1); }
+  #pipBadge{
+    position:absolute; left:6px; top:6px;
+    display:inline-flex; align-items:center; gap:4px;
+    padding: 3px 9px; border-radius: 999px;
+    font-size: 10.5px; font-weight: 800; letter-spacing:0;
+    max-width: calc(100% - 12px);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    color:#04121a; background: rgba(160,245,255,.92);
+    box-shadow: 0 0 12px rgba(120,230,255,.6);
+  }
+  #pipBadge .dot{ width:5px; height:5px; border-radius:50%; background:#0a2a35; animation: blipdot 1.4s infinite; }
+  @keyframes blipdot{ 0%,100%{opacity:1} 50%{opacity:.25} }
+
+  /* ---------- 안내 카드 ---------- */
+  #overlay{
+    position:fixed; inset:0; z-index:40;
+    display:grid; place-items:center;
+    padding: 16px;
+    background: rgba(3,6,11,.72);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    opacity:0; pointer-events:none;
+    transition: opacity .25s ease;
+  }
+  #overlay.show{ opacity:1; pointer-events:auto; }
+  .card{
+    width: min(92vw, 460px);
+    max-height: 86vh; overflow:auto;
+    padding: 20px 20px 16px;
+    border-radius: 20px;
+    background: linear-gradient(180deg, rgba(14,24,38,.97), rgba(8,14,23,.97));
+    border: 1px solid rgba(var(--cyan), .20);
+    box-shadow: 0 24px 70px rgba(0,0,0,.6);
+    transform: translateY(8px) scale(.985);
+    transition: transform .25s ease;
+  }
+  #overlay.show .card{ transform: translateY(0) scale(1); }
+  .card h2{
+    margin:0 0 8px; font-size: 16.5px; font-weight: 800; color:#eafcff;
+    display:flex; align-items:center; gap:8px;
+  }
+  .card p.lead{ margin:0 0 12px; font-size: 13px; line-height:1.6; color:#9fc2d4; }
+  .card ol{ margin:0 0 14px; padding-left: 19px; }
+  .card ol li{ margin: 0 0 9px; font-size: 12.6px; line-height:1.62; color:#c3dfec; }
+  .card b{ color:#eafcff; }
+  .card a{ color:#7fe3ff; text-decoration: underline; text-underline-offset: 2px; }
+  .card .row{ display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
+  .card .primary{
+    background: rgba(40,130,170,.85); border-color: rgba(150,240,255,.55); color:#f4ffff;
+  }
+  .card .note{
+    margin-top: 10px; font-size: 11.5px; line-height:1.55; color:#6f8fa0;
+  }
+
+  /* 세로 화면에서 자막/바 여백 미세 조정 */
+  @media (orientation: portrait){
+    #subtitle{ bottom: calc(env(safe-area-inset-bottom, 0px) + 34px); }
+  }
+</style>
+</head>
+<body data-mode="idle">
+  <div id="bg"></div>
+  <div id="ambient"></div>
+  <div id="vignette"></div>
+
+  <div id="stage">
+    <div id="eyeWrap">
+      <div id="eyes">
+        <div class="eye" id="eyeL">
+          <div class="halo"></div>
+          <div class="lid"><div class="ring"></div><div class="pupil"></div></div>
+        </div>
+        <div class="eye" id="eyeR">
+          <div class="halo"></div>
+          <div class="lid"><div class="ring"></div><div class="pupil"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="subtitle"><span id="subText">👀 시작을 눌러 카메라를 켜 주세요</span></div>
+
+  <div id="bar" class="">
+    <button id="btnStart" type="button"><span class="ico">▶</span>시작</button>
+    <button id="btnFlip" type="button" disabled><span class="ico">⟲</span>전면/후면</button>
+    <button id="btnVoice" type="button" class="on"><span class="ico">🔊</span>음성 ON</button>
+    <button id="btnPip" type="button" class="on"><span class="ico">👁</span>미리보기</button>
+    <button id="btnFull" type="button"><span class="ico">⛶</span>전체화면</button>
+    <button id="btnDemo" type="button"><span class="ico">✨</span>데모</button>
+  </div>
+
+  <div id="pip" class="off">
+    <video id="cam" muted playsinline autoplay></video>
+    <canvas id="pipCanvas"></canvas>
+    <div id="pipBadge"><span class="dot"></span><span id="pipLabel">LIVE</span></div>
+  </div>
+
+  <div id="overlay">
+    <div class="card" id="card"></div>
+  </div>
+
+  <noscript><div style="position:fixed;inset:0;display:grid;place-items:center;color:#cfefff;font-size:14px;">이 화면은 자바스크립트가 필요합니다.</div></noscript>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+     COCO-SSD 80 클래스 한글 사전
+     ========================================================= */
+  var KO = {
+    'person': '사람',
+    'bicycle': '자전거',
+    'car': '자동차',
+    'motorcycle': '오토바이',
+    'airplane': '비행기',
+    'bus': '버스',
+    'train': '기차',
+    'truck': '트럭',
+    'boat': '배',
+    'traffic light': '신호등',
+    'fire hydrant': '소화전',
+    'stop sign': '정지 표지판',
+    'parking meter': '주차 계량기',
+    'bench': '벤치',
+    'bird': '새',
+    'cat': '고양이',
+    'dog': '강아지',
+    'horse': '말',
+    'sheep': '양',
+    'cow': '소',
+    'elephant': '코끼리',
+    'bear': '곰',
+    'zebra': '얼룩말',
+    'giraffe': '기린',
+    'backpack': '배낭',
+    'umbrella': '우산',
+    'handbag': '핸드백',
+    'tie': '넥타이',
+    'suitcase': '여행 가방',
+    'frisbee': '프리스비',
+    'skis': '스키',
+    'snowboard': '스노보드',
+    'sports ball': '공',
+    'kite': '연',
+    'baseball bat': '야구 방망이',
+    'baseball glove': '야구 글러브',
+    'skateboard': '스케이트보드',
+    'surfboard': '서핑보드',
+    'tennis racket': '테니스 라켓',
+    'bottle': '물병',
+    'wine glass': '와인잔',
+    'cup': '컵',
+    'fork': '포크',
+    'knife': '칼',
+    'spoon': '숟가락',
+    'bowl': '그릇',
+    'banana': '바나나',
+    'apple': '사과',
+    'sandwich': '샌드위치',
+    'orange': '오렌지',
+    'broccoli': '브로콜리',
+    'carrot': '당근',
+    'hot dog': '핫도그',
+    'pizza': '피자',
+    'donut': '도넛',
+    'cake': '케이크',
+    'chair': '의자',
+    'couch': '소파',
+    'potted plant': '화분',
+    'bed': '침대',
+    'dining table': '식탁',
+    'toilet': '변기',
+    'tv': '티비',
+    'laptop': '노트북',
+    'mouse': '마우스',
+    'remote': '리모컨',
+    'keyboard': '키보드',
+    'cell phone': '스마트폰',
+    'microwave': '전자레인지',
+    'oven': '오븐',
+    'toaster': '토스터',
+    'sink': '싱크대',
+    'refrigerator': '냉장고',
+    'book': '책',
+    'clock': '시계',
+    'vase': '꽃병',
+    'scissors': '가위',
+    'teddy bear': '곰인형',
+    'hair drier': '드라이기',
+    'toothbrush': '칫솔'
+  };
+
+  var CONF_MIN = 0.55;
+  var SPEAK_COOLDOWN = 3500;
+  var DETECT_EVERY = 220;
+
+  /* =========================================================
+     DOM
+     ========================================================= */
+  var $ = function (s) { return document.querySelector(s); };
+  var body = document.body;
+  var eyesEl = $('#eyes');
+  var eyeWrap = $('#eyeWrap');
+  var eyeEls = [ $('#eyeL'), $('#eyeR') ];
+  var pupilEls = eyeEls.map(function (e) { return e.querySelector('.pupil'); });
+  var subtitle = $('#subtitle');
+  var subText = $('#subText');
+  var bar = $('#bar');
+  var btnStart = $('#btnStart');
+  var btnFlip = $('#btnFlip');
+  var btnVoice = $('#btnVoice');
+  var btnPip = $('#btnPip');
+  var btnFull = $('#btnFull');
+  var btnDemo = $('#btnDemo');
+  var pip = $('#pip');
+  var pipLabel = $('#pipLabel');
+  var cam = $('#cam');
+  var pipCanvas = $('#pipCanvas');
+  var overlay = $('#overlay');
+  var card = $('#card');
+
+  /* =========================================================
+     상태
+     ========================================================= */
+  var S = {
+    mode: 'idle',           // idle | camera | demo
+    facing: 'environment',  // environment | user
+    voice: true,
+    pipOn: true,
+    model: null,
+    modelLoading: null,
+    stream: null,
+    busy: false,
+    looping: false,
+    demoTimer: null,
+    demoIdx: 0,
+    demoDet: null,
+    dets: [],
+    lastSeen: 0,
+    lastSpoken: {},
+    lastTemplate: {},
+    gaze: { tx: 0, ty: 0, x: 0, y: 0 },
+    happyT: null,
+    barT: null,
+    hintT: null,
+    eyeR: 100,
+    pipRaf: 0
+  };
+
+  /* =========================================================
+     자막
+     ========================================================= */
+  function setSub(html, dim) {
+    subText.innerHTML = html;
+    subtitle.classList.toggle('dim', !!dim);
+    subtitle.classList.add('show');
+  }
+  function hideSub() { subtitle.classList.remove('show'); }
+
+  /* =========================================================
+     음성(TTS) + 효과음
+     ========================================================= */
+  var voices = [];
+  function loadVoices() {
+    if (!('speechSynthesis' in window)) return;
+    try { voices = window.speechSynthesis.getVoices() || []; } catch (e) { voices = []; }
+  }
+  if ('speechSynthesis' in window) {
+    loadVoices();
+    try { window.speechSynthesis.addEventListener('voiceschanged', loadVoices); } catch (e) {}
+  }
+  function pickVoice() {
+    if (!voices || !voices.length) loadVoices();
+    if (!voices || !voices.length) return null;
+    var pref = ['yuna', 'sora', 'sunhi', 'heami', 'google'];
+    var ko = voices.filter(function (v) { return /ko(-|_)?KR/i.test(v.lang) || /korean|한국/i.test(v.name); });
+    if (!ko.length) return null;
+    for (var i = 0; i < pref.length; i++) {
+      for (var j = 0; j < ko.length; j++) {
+        if (ko[j].name.toLowerCase().indexOf(pref[i]) >= 0) return ko[j];
+      }
+    }
+    return ko[0];
+  }
+
+  var actx = null;
+  function blip(freq) {
+    if (!S.voice) return;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!actx) actx = new AC();
+      if (actx.state === 'suspended') { actx.resume(); }
+      var t0 = actx.currentTime;
+      var o = actx.createOscillator();
+      var g = actx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(freq || 880, t0);
+      o.frequency.exponentialRampToValueAtTime((freq || 880) * 1.5, t0 + 0.12);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.05, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
+      o.connect(g);
+      g.connect(actx.destination);
+      o.start(t0);
+      o.stop(t0 + 0.26);
+    } catch (e) { /* 소리는 없어도 괜찮습니다 */ }
+  }
+
+  function speak(text) {
+    if (!S.voice || !('speechSynthesis' in window)) return;
+    try {
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ko-KR';
+      u.rate = 1.02;
+      u.pitch = 1.12;
+      u.volume = 1;
+      var v = pickVoice();
+      if (v) u.voice = v;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* 무시 */ }
+  }
+
+  /* =========================================================
+     한국어 조사 + 말투
+     ========================================================= */
+  function hasBatchim(word) {
+    var t = (word || '').trim();
+    if (!t) return false;
+    var code = t.charCodeAt(t.length - 1);
+    if (code < 0xAC00 || code > 0xD7A3) return false;
+    return (code - 0xAC00) % 28 !== 0;
+  }
+  function phraseFor(ko) {
+    var b = hasBatchim(ko);
+    var list;
+    if (ko === '사람') {
+      list = ['사람이 보여요!', '누가 서 있네요!', '사람이 있네요!'];
+    } else {
+      list = [
+        ko + (b ? '이' : '가') + ' 보여요!',
+        ko + (b ? '이네요!' : '네요!'),
+        ko + (b ? '을' : '를') + ' 보고 있어요.',
+        '어, ' + ko + (b ? '이' : '가') + ' 있네요!',
+        ko + ' 발견!'
+      ];
+    }
+    var last = S.lastTemplate[ko];
+    var pick = list[Math.floor(Math.random() * list.length)];
+    var guard = 0;
+    while (pick === last && guard++ < 6) {
+      pick = list[Math.floor(Math.random() * list.length)];
+    }
+    S.lastTemplate[ko] = pick;
+    return pick;
+  }
+
+  /* =========================================================
+     눈 애니메이션
+     ========================================================= */
+  function measure() {
+    var r = eyeEls[0].getBoundingClientRect();
+    S.eyeR = r.width || 100;
+  }
+  window.addEventListener('resize', measure);
+  window.addEventListener('orientationchange', function () { setTimeout(measure, 220); });
+
+  function frame() {
+    var now = performance.now();
+    var idle = (Date.now() - S.lastSeen) > 1400;
+    var tx = S.gaze.tx, ty = S.gaze.ty;
+    if (idle) {
+      var a = now / 1000;
+      tx = Math.sin(a * 0.37) * 0.6 + Math.sin(a * 0.131) * 0.22;
+      ty = Math.cos(a * 0.29) * 0.42 + Math.sin(a * 0.213) * 0.18;
+    }
+    S.gaze.x += (tx - S.gaze.x) * 0.06;
+    S.gaze.y += (ty - S.gaze.y) * 0.06;
+
+    var ex = (S.gaze.x * S.eyeR * 0.10).toFixed(2);
+    var ey = (S.gaze.y * S.eyeR * 0.10).toFixed(2);
+    eyesEl.style.transform = 'translate3d(' + ex + 'px,' + ey + 'px,0)';
+
+    var px = (S.gaze.x * S.eyeR * 0.19).toFixed(2);
+    var py = (S.gaze.y * S.eyeR * 0.19).toFixed(2);
+    for (var i = 0; i < pupilEls.length; i++) {
+      pupilEls[i].style.transform = 'translate3d(' + px + 'px,' + py + 'px,0)';
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function doBlink() {
+    for (var i = 0; i < eyeEls.length; i++) eyeEls[i].classList.add('blink');
+    setTimeout(function () {
+      for (var i = 0; i < eyeEls.length; i++) eyeEls[i].classList.remove('blink');
+    }, 115);
+  }
+  function scheduleBlink() {
+    var wait = 2100 + Math.random() * 4300;
+    setTimeout(function () {
+      doBlink();
+      if (Math.random() < 0.28) setTimeout(doBlink, 150);
+      scheduleBlink();
+    }, wait);
+  }
+
+  function happy() {
+    S.lastSeen = Date.now();
+    eyeWrap.classList.remove('happy');
+    void eyeWrap.offsetWidth;
+    eyeWrap.classList.add('happy');
+    eyesEl.classList.add('glow');
+    if (S.happyT) clearTimeout(S.happyT);
+    S.happyT = setTimeout(function () {
+      eyeWrap.classList.remove('happy');
+      eyesEl.classList.remove('glow');
+    }, 950);
+  }
+
+  /* =========================================================
+     조작 바 자동 숨김
+     ========================================================= */
+  function showBar(sticky) {
+    bar.classList.remove('idle');
+    if (S.barT) clearTimeout(S.barT);
+    if (!sticky) {
+      S.barT = setTimeout(function () { bar.classList.add('idle'); }, 4200);
+    }
+  }
+  document.addEventListener('pointerdown', function () { showBar(false); }, true);
+  document.addEventListener('mousemove', function () { showBar(false); }, true);
+  $('#stage').addEventListener('pointerdown', function () { showBar(false); });
+
+  /* =========================================================
+     UI 갱신
+     ========================================================= */
+  function updateUI() {
+    body.dataset.mode = S.mode;
+
+    btnStart.innerHTML = (S.mode === 'camera')
+      ? '<span class="ico">■</span>정지'
+      : '<span class="ico">▶</span>시작';
+    btnStart.classList.toggle('on', S.mode === 'camera');
+
+    btnFlip.disabled = (S.mode !== 'camera');
+    btnFlip.innerHTML = (S.facing === 'user')
+      ? '<span class="ico">⟲</span>후면'
+      : '<span class="ico">⟲</span>전면';
+
+    btnVoice.innerHTML = S.voice
+      ? '<span class="ico">🔊</span>음성 ON'
+      : '<span class="ico">🔇</span>음성 OFF';
+    btnVoice.classList.toggle('on', S.voice);
+
+    btnPip.classList.toggle('on', S.pipOn);
+    pip.classList.toggle('off', !S.pipOn);
+
+    btnDemo.classList.toggle('on', S.mode === 'demo');
+    btnDemo.innerHTML = (S.mode === 'demo')
+      ? '<span class="ico">✨</span>데모 끄기'
+      : '<span class="ico">✨</span>데모';
+
+    cam.classList.toggle('mirror', S.facing === 'user');
+    if (S.mode === 'demo') setPipBadge('DEMO', S.demoDet ? (Math.round(S.demoDet.sc * 100) + '%') : '');
+    else if (S.mode === 'camera') setPipBadge('LIVE', '');
+    else setPipBadge('LIVE', '');
+  }
+
+  /* =========================================================
+     안내 카드
+     ========================================================= */
+  var HELP = {
+    file: {
+      icon: '📷',
+      title: '카메라를 열 수 없어요',
+      lead: '지금은 HTML 파일을 직접 연 상태(file://)라서 브라우저가 카메라를 막고 있어요. 안드로이드 크롬은 file:// 페이지에 카메라 권한을 주지 않습니다. 눈 화면과 데모는 지금도 그대로 쓸 수 있어요.',
+      steps: [
+        '이 파일을 <b>https 주소</b>에 올립니다. <a href="https://app.netlify.com/drop" target="_blank" rel="noopener">Netlify Drop</a> 화면에 파일을 끌어다 놓으면 바로 주소가 생겨요. (무료, 가입 없이도 가능)',
+        '생긴 https 주소를 공기계 크롬에서 엽니다.',
+        '<b>카메라 켜기</b>를 누르고 <b>허용</b>을 선택합니다.'
+      ],
+      note: 'PC에서는 http://localhost 는 카메라가 되지만, 휴대폰에서 PC의 http 주소로 접속하면 차단됩니다. 폰에서는 https 주소가 필요해요.'
+    },
+    denied: {
+      icon: '🔒',
+      title: '카메라 권한이 거부되어 있어요',
+      lead: '브라우저가 카메라 사용을 막았습니다. 한 번 막으면 다시 허용할 때까지 카메라가 열리지 않아요.',
+      steps: [
+        '주소창 왼쪽의 <b>자물쇠</b> 또는 <b>ⓘ</b> 아이콘을 누릅니다.',
+        '<b>권한</b>에서 <b>카메라</b>를 <b>허용</b>으로 바꿉니다.',
+        '이 페이지를 <b>새로 고침</b>한 뒤 다시 <b>시작</b>을 누릅니다.'
+      ],
+      note: '권한 창이 안 보이면 크롬 설정 → 사이트 설정 → 카메라에서 이 주소를 허용해 주세요.'
+    },
+    nocam: {
+      icon: '🎥',
+      title: '카메라를 찾지 못했어요',
+      lead: '이 기기에서 사용할 수 있는 카메라를 열지 못했습니다.',
+      steps: [
+        '카메라 앱이나 줌 같은 다른 앱이 카메라를 쓰고 있으면 닫아 주세요.',
+        '다시 <b>시작</b>을 눌러 봅니다.',
+        '그래도 안 되면 브라우저를 완전히 종료했다가 다시 열어 주세요.'
+      ],
+      note: '카메라가 없는 PC라면 데모 모드로 눈 화면을 먼저 확인할 수 있어요.'
+    },
+    busy: {
+      icon: '⚠️',
+      title: '카메라가 사용 중이에요',
+      lead: '다른 앱이 카메라를 잡고 있어서 열 수 없습니다.',
+      steps: [
+        '카메라·화상회의 앱을 모두 닫습니다.',
+        '다시 <b>시작</b>을 누릅니다.'
+      ],
+      note: ''
+    },
+    model: {
+      icon: '🧠',
+      title: '인식 모델을 불러오지 못했어요',
+      lead: '물건 인식 모델을 내려받지 못했습니다. 처음 한 번만 내려받으면 그다음부터는 빨라요.',
+      steps: [
+        '인터넷 연결을 확인합니다.',
+        '<b>다시 시도</b>를 누릅니다.',
+        '계속 안 되면 사내망·학교 와이파이의 차단 여부를 확인해 주세요.'
+      ],
+      note: '모델이 없어도 눈 화면과 데모는 정상 동작합니다.'
+    },
+    unsupported: {
+      icon: '🌐',
+      title: '이 브라우저에서는 카메라를 쓸 수 없어요',
+      lead: '브라우저가 카메라 기능(getUserMedia)을 지원하지 않거나, 보안 연결이 아닙니다.',
+      steps: [
+        '<b>https</b> 주소로 열었는지 확인합니다.',
+        '크롬 최신 버전으로 열어 주세요.',
+        '카카오톡·인스타그램 같은 앱 안의 브라우저 대신 크롬에서 열어 주세요.'
+      ],
+      note: ''
+    }
+  };
+
+  function showHelp(kind) {
+    var h = HELP[kind] || HELP.unsupported;
+    var steps = '';
+    for (var i = 0; i < h.steps.length; i++) {
+      steps += '<li>' + h.steps[i] + '</li>';
+    }
+    card.innerHTML =
+      '<h2><span>' + h.icon + '</span>' + h.title + '</h2>' +
+      '<p class="lead">' + h.lead + '</p>' +
+      '<ol>' + steps + '</ol>' +
+      (kind === 'model' ? '<div class="row"><button type="button" class="primary" data-act="retry">다시 시도</button></div>' : '') +
+      '<div class="row">' +
+        '<button type="button" class="primary" data-act="demo">✨ 데모로 보기</button>' +
+        '<button type="button" data-act="close">닫기</button>' +
+      '</div>' +
+      (h.note ? '<div class="note">' + h.note + '</div>' : '');
+    overlay.classList.add('show');
+  }
+  function hideHelp() { overlay.classList.remove('show'); }
+
+  card.addEventListener('click', function (ev) {
+    var b = ev.target.closest ? ev.target.closest('button') : null;
+    if (!b) return;
+    var act = b.getAttribute('data-act');
+    if (act === 'demo') { hideHelp(); toggleDemo(); }
+    else if (act === 'close') { hideHelp(); }
+    else if (act === 'retry') { hideHelp(); retryModel(); }
+  });
+  overlay.addEventListener('click', function (ev) {
+    if (ev.target === overlay) hideHelp();
+  });
+
+  /* =========================================================
+     카메라
+     ========================================================= */
+  function stopStream() {
+    if (S.stream) {
+      try { S.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      S.stream = null;
+    }
+    try { cam.srcObject = null; } catch (e) {}
+  }
+
+  function stopCamera() {
+    stopStream();
+    if (S.mode === 'camera') S.mode = 'idle';
+    S.dets = [];
+    setPipBadge('LIVE', '');
+    drawPip();
+    updateUI();
+  }
+
+  function cameraErrorKind(err) {
+    var n = (err && err.name) || '';
+    if (n === 'NotAllowedError' || n === 'SecurityError' || n === 'PermissionDeniedError') return 'denied';
+    if (n === 'NotFoundError' || n === 'DevicesNotFoundError') return 'nocam';
+    if (n === 'NotReadableError' || n === 'TrackStartError' || n === 'AbortError') return 'busy';
+    if (n === 'OverconstrainedError' || n === 'ConstraintNotSatisfiedError') return 'nocam';
+    return 'unsupported';
+  }
+
+  async function startCamera() {
+    stopDemo(true);
+    hideHelp();
+    stopStream();   // 전면/후면 전환 시 이전 카메라를 반드시 닫습니다
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showHelp(location.protocol === 'file:' ? 'file' : 'unsupported');
+      return;
+    }
+
+    setSub('📷 카메라를 켜는 중…');
+    btnStart.disabled = true;
+
+    try {
+      var stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: { ideal: S.facing },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          }
+        });
+      } catch (e1) {
+        if (e1 && (e1.name === 'OverconstrainedError' || e1.name === 'ConstraintNotSatisfiedError')) {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+        } else {
+          throw e1;
+        }
+      }
+
+      S.stream = stream;
+      cam.srcObject = stream;
+      try { await cam.play(); } catch (e) {}
+
+      S.mode = 'camera';
+      S.dets = [];
+      startDetect();
+      updateUI();
+      keepAwake();
+
+      setSub('🟢 카메라 켜짐 · 물건을 비춰 보세요');
+      if (S.hintT) clearTimeout(S.hintT);
+      S.hintT = setTimeout(function () {
+        if (S.mode === 'camera' && Date.now() - S.lastSeen > 1400) {
+          setSub('👀 주변을 살피는 중…', true);
+        }
+      }, 2600);
+
+      ensureModel().then(function () {
+        if (S.mode === 'camera') setSub('✅ 준비 완료 · 물건을 비춰 보세요');
+        startDetect();
+      }).catch(function () { /* 안내 카드는 ensureModel 안에서 처리 */ });
+
+    } catch (err) {
+      var kind = cameraErrorKind(err);
+      if (location.protocol === 'file:' && kind !== 'busy') kind = 'file';
+      S.mode = 'idle';
+      stopStream();
+      updateUI();
+      setSub('⚠️ 카메라를 열 수 없어요', true);
+      showHelp(kind);
+    } finally {
+      btnStart.disabled = false;
+    }
+  }
+
+  function flipCamera() {
+    if (S.mode !== 'camera') return;
+    S.facing = (S.facing === 'environment') ? 'user' : 'environment';
+    updateUI();
+    setSub('⟲ 카메라를 ' + (S.facing === 'user' ? '전면' : '후면') + '으로 바꾸는 중…');
+    startCamera();
+  }
+
+  var wakeLock = null;
+  async function keepAwake() {
+    try {
+      if ('wakeLock' in navigator && !wakeLock) {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', function () { wakeLock = null; });
+      }
+    } catch (e) { /* 미지원 기기 무시 */ }
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) { keepAwake(); }
+  });
+
+  /* =========================================================
+     모델
+     ========================================================= */
+  function libsReady() {
+    return (typeof window.tf !== 'undefined') && (typeof window.cocoSsd !== 'undefined');
+  }
+
+  function ensureModel() {
+    if (S.model) return Promise.resolve(S.model);
+    if (S.modelLoading) return S.modelLoading;
+    if (!libsReady()) {
+      showHelp('model');
+      return Promise.reject(new Error('libs'));
+    }
+    setSub('🧠 인식 모델을 준비하는 중…');
+    S.modelLoading = window.cocoSsd.load({ base: 'lite_mobilenet_v2' })
+      .then(function (m) {
+        S.model = m;
+        S.modelLoading = null;
+        return m;
+      })
+      .catch(function (e) {
+        S.modelLoading = null;
+        showHelp('model');
+        throw e;
+      });
+    return S.modelLoading;
+  }
+
+  function retryModel() {
+    S.model = null;
+    S.modelLoading = null;
+    S.modelError = false;
+    ensureModel().then(function () {
+      startDetect();
+      if (S.mode === 'camera') setSub('✅ 준비 완료 · 물건을 비춰 보세요');
+    }).catch(function () {});
+  }
+
+  /* =========================================================
+     감지 루프
+     ========================================================= */
+  function startDetect() {
+    if (S.looping) return;
+    S.looping = true;
+    (async function tick() {
+      var wait = 420;
+      if (S.mode === 'camera' && !document.hidden && S.model) {
+        if (!S.busy && cam.videoWidth > 0 && cam.readyState >= 2) {
+          S.busy = true;
+          try {
+            var preds = await S.model.detect(cam, 12, 0.45);
+            var list = [];
+            for (var i = 0; i < preds.length; i++) {
+              if (preds[i].score >= CONF_MIN) list.push(preds[i]);
+            }
+            list.sort(function (a, b) { return b.score - a.score; });
+            onDetections(list.slice(0, 4));
+          } catch (e) {
+            /* 한 프레임 실패는 무시하고 계속 */
+          }
+          S.busy = false;
+        }
+        wait = DETECT_EVERY;
+      }
+      setTimeout(tick, wait);
+    })();
+  }
+
+  function onDetections(list) {
+    var now0 = Date.now();
+
+    if (!list.length) {
+      // 짧은 끊김은 무시하고 마지막 인식 결과를 잠시 유지
+      if (now0 - S.lastSeen > 900 && S.dets.length) {
+        S.dets = [];
+        drawPip();
+        setPipBadge('LIVE', '');
+      }
+      if (now0 - S.lastSeen > 1500) setSub('👀 주변을 살피는 중…', true);
+      return;
+    }
+
+    S.dets = list;
+    drawPip();
+
+    var best = list[0];
+    var ko = KO[best.class] || best.class;
+    var pct = Math.round(best.score * 100);
+    S.lastSeen = Date.now();
+    setSub('👀 "<span class="q">' + ko + '</span>" 인식됨 (' + pct + '%)');
+    setPipBadge('LIVE', pct + '%');
+
+    // 눈이 물건 쪽을 바라봄
+    var vw = cam.videoWidth || 1280, vh = cam.videoHeight || 720;
+    var cx = (best.bbox[0] + best.bbox[2] / 2) / vw;
+    var cy = (best.bbox[1] + best.bbox[3] / 2) / vh;
+    var nx = cx * 2 - 1, ny = cy * 2 - 1;
+    if (S.facing === 'user') nx = -nx;
+    S.gaze.tx = Math.max(-1, Math.min(1, nx * 1.1));
+    S.gaze.ty = Math.max(-1, Math.min(1, ny * 1.1));
+
+    var now = Date.now();
+    var last = S.lastSpoken[best.class] || 0;
+    if (now - last > SPEAK_COOLDOWN) {
+      S.lastSpoken[best.class] = now;
+      happy();
+      blip(760);
+      speak(phraseFor(ko));
+    }
+  }
+
+  /* =========================================================
+     미리보기(PiP) 그리기
+     ========================================================= */
+  function drawPip() {
+    var w = pip.clientWidth, h = pip.clientHeight;
+    if (!w || !h || !S.pipOn) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+    if (pipCanvas.width !== cw || pipCanvas.height !== ch) {
+      pipCanvas.width = cw;
+      pipCanvas.height = ch;
+    }
+    var ctx = pipCanvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.scale(dpr, dpr);
+
+    if (S.mode === 'demo') {
+      drawDemoBox(ctx, w, h);
+      return;
+    }
+    if (!S.dets || !S.dets.length) return;
+
+    var vw = cam.videoWidth || 1280, vh = cam.videoHeight || 720;
+    var s = Math.max(w / vw, h / vh);
+    var ox = (w - vw * s) / 2, oy = (h - vh * s) / 2;
+    var mirror = (S.facing === 'user');
+
+    for (var i = 0; i < S.dets.length; i++) {
+      var d = S.dets[i];
+      var bx = d.bbox[0], by = d.bbox[1], bw = d.bbox[2], bh = d.bbox[3];
+      var x = ox + bx * s;
+      if (mirror) x = w - (ox + (bx + bw) * s);
+      var y = oy + by * s;
+      var ww = bw * s, hh = bh * s;
+      var isTop = (i === 0);
+      ctx.lineWidth = isTop ? 2 : 1.2;
+      ctx.strokeStyle = isTop ? 'rgba(170,245,255,.95)' : 'rgba(120,215,255,.5)';
+      ctx.shadowColor = 'rgba(80,215,255,.9)';
+      ctx.shadowBlur = isTop ? 8 : 3;
+      roundRect(ctx, x, y, ww, hh, 4);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      if (isTop) {
+
+      }
+    }
+  }
+
+  function drawDemoBox(ctx, w, h) {
+    var gx = S.gaze.x, gy = S.gaze.y;
+    var bw = w * 0.38, bh = h * 0.38;
+    var x = (0.5 + gx * 0.26) * w - bw / 2;
+    var y = (0.5 + gy * 0.26) * h - bh / 2;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(170,245,255,.95)';
+    ctx.shadowColor = 'rgba(80,215,255,.9)';
+    ctx.shadowBlur = 8;
+    roundRect(ctx, x, y, bw, bh, 4);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
+  function setPipBadge(main, detail) {
+    pipLabel.textContent = detail ? (main + ' · ' + detail) : main;
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    if (w < 2 * r) r = w / 2;
+    if (h < 2 * r) r = h / 2;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  /* =========================================================
+     데모
+     ========================================================= */
+  var DEMO = [
+    { en: 'cup', sc: 0.92 },
+    { en: 'cell phone', sc: 0.95 },
+    { en: 'laptop', sc: 0.89 },
+    { en: 'book', sc: 0.87 },
+    { en: 'bottle', sc: 0.93 },
+    { en: 'keyboard', sc: 0.91 },
+    { en: 'scissors', sc: 0.84 },
+    { en: 'person', sc: 0.96 },
+    { en: 'remote', sc: 0.9 },
+    { en: 'teddy bear', sc: 0.88 }
+  ];
+
+  function toggleDemo() {
+    if (S.mode === 'demo') {
+      stopDemo(false);
+      setSub('데모를 멈췄어요', true);
+      return;
+    }
+    stopCamera();
+    hideHelp();
+    S.mode = 'demo';
+    S.demoIdx = 0;
+    S.dets = [];
+    updateUI();
+    runDemoStep();
+  }
+
+  function stopDemo(quiet) {
+    if (S.demoTimer) { clearTimeout(S.demoTimer); S.demoTimer = null; }
+    if (S.mode === 'demo') {
+      S.mode = 'idle';
+      S.demoDet = null;
+      updateUI();
+      drawPip();
+      if (!quiet) setSub('데모를 멈췄어요', true);
+    }
+  }
+
+  function runDemoStep() {
+    if (S.mode !== 'demo') return;
+    var item = DEMO[S.demoIdx % DEMO.length];
+    S.demoIdx++;
+    S.demoDet = item;
+
+    var gx = Math.sin(S.demoIdx * 1.73) * 0.72;
+    var gy = Math.cos(S.demoIdx * 1.11) * 0.42;
+    S.gaze.tx = gx;
+    S.gaze.ty = gy;
+    S.lastSeen = Date.now();
+
+    var ko = KO[item.en] || item.en;
+    setPipBadge('DEMO', Math.round(item.sc * 100) + '%');
+    setSub('👀 "<span class="q">' + ko + '</span>" 인식됨 (' + Math.round(item.sc * 100) + '%)');
+    happy();
+    blip(820);
+    speak(phraseFor(ko));
+    drawPip();
+
+    S.demoTimer = setTimeout(runDemoStep, 3200);
+  }
+
+  /* =========================================================
+     버튼
+     ========================================================= */
+  btnStart.addEventListener('click', function () {
+    showBar(false);
+    if (S.mode === 'camera') {
+      stopCamera();
+      setSub('카메라를 껐어요', true);
+    } else {
+      startCamera();
+    }
+  });
+
+  btnFlip.addEventListener('click', function () {
+    showBar(false);
+    flipCamera();
+  });
+
+  btnVoice.addEventListener('click', function () {
+    showBar(false);
+    S.voice = !S.voice;
+    if (!S.voice && 'speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    } else {
+      speak('음성을 켰어요');
+    }
+    updateUI();
+  });
+
+  btnPip.addEventListener('click', function () {
+    showBar(false);
+    S.pipOn = !S.pipOn;
+    updateUI();
+    if (S.pipOn) { drawPip(); }
+  });
+
+  btnFull.addEventListener('click', function () {
+    showBar(false);
+    var d = document;
+    var el = d.documentElement;
+    var isFs = d.fullscreenElement || d.webkitFullscreenElement;
+    try {
+      if (!isFs) {
+        var req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req) {
+          var p = req.call(el);
+          if (p && p.catch) p.catch(function () {});
+        }
+      } else {
+        var exit = d.exitFullscreen || d.webkitExitFullscreen;
+        if (exit) {
+          var q = exit.call(d);
+          if (q && q.catch) q.catch(function () {});
+        }
+      }
+    } catch (e) { /* 미지원 무시 */ }
+  });
+
+  btnDemo.addEventListener('click', function () {
+    showBar(false);
+    toggleDemo();
+  });
+
+  document.addEventListener('fullscreenchange', function () {
+    btnFull.classList.toggle('on', !!document.fullscreenElement);
+  });
+
+  /* =========================================================
+     시작
+     ========================================================= */
+  function boot() {
+    measure();
+    updateUI();
+    requestAnimationFrame(frame);
+    scheduleBlink();
+
+    // 첫 안내 자막
+    if (location.protocol === 'file:') {
+      // file:// 로 열면 카메라가 막힙니다. 눈 화면은 그대로 보여 주고, 안내는 자막으로.
+      setSub('⚠️ 파일 모드라 카메라가 막혔어요 · 데모를 눌러 보세요', true);
+    } else {
+      setSub('시작을 눌러 카메라를 켜 주세요', true);
+      setTimeout(function () {
+        if (S.mode === 'idle' && !overlay.classList.contains('show')) hideSub();
+      }, 6000);
+    }
+
+    showBar(false);
+
+    startDetect();
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>
